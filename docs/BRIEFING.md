@@ -1,0 +1,79 @@
+# BRIEFING.md: Crash Severity from Aerial Imagery, Execution Plan
+
+**Last Updated:** October 19, 2026
+**Purpose:** The operational plan: what we're building, how the pieces fit, and the phased sequence to get there with minimal rework.
+
+> Relationship to other docs: CLAUDE.md tracks decisions and state. This document is the **execution plan**.
+
+## 1. What We're Building
+
+A pipeline that predicts whether a crash in the Rio Grande Valley was fatal or seriously injurious (K+A), from the crash report, from aerial imagery of its location, and from both, then measures what imagery adds and whether it holds at unseen locations.
+
+**Inputs:** 130,704 CRIS crash records (37 crash-level fields), 74,294 NAIP tiles (224 x 224 px, 4 bands, about 0.6 m), and two location controls per crash (distance to nearest trauma facility, urban or rural).
+**Outputs:** results tables for RQ1 to RQ3 with K+A AUPRC and 95% bootstrap CIs, a state-of-the-art comparison table, Grad-CAM figures, and the class poster (week of Dec 4 to 10, 2026).
+**Constraint driving every decision:** honest evaluation on held-out locations. Spatial split, no outcome leakage, one shared evaluation script, equal tuning budgets.
+
+## 2. Integration Map
+
+Two tracks that work independently until fusion, connected by three handoff files.
+
+| File | Producer | Consumer | Contract |
+|---|---|---|---|
+| `crashes_clean.csv` | `crash_stats.py` (done) | Both | Join keys and splits. Never modified by hand. |
+| `embeddings_<encoder>.parquet` | Track A | Track B, fusion | One row per `tile_key`; columns `tile_key, emb_0 ... emb_N`. Row count equals the number of successfully downloaded tiles. |
+| `features.parquet` | Track B | Track A, fusion | One row per `Crash ID`; includes `tile_key, split_spatial, split_random, y_ka`, encoded CRIS features, `dist_trauma_km`, `is_urban`. 130,704 rows. |
+| `evaluate.py` | Track B | Everyone | Input: predictions with `Crash ID`. Output: AUPRC, recall at fixed precision, 95% bootstrap CIs resampling grid cells. |
+
+Fusion joins `features.parquet` to an embeddings file on `tile_key`. Crashes whose tile is missing or empty must be counted and reported, not silently dropped.
+
+## 3. Phases
+
+Each phase ends with a gate. The gate must pass before the next phase begins. Completed phases get marked **DONE** with results and gotchas recorded.
+
+### Phase 0: Data acquisition and proposal (DONE)
+- **Goal:** data in hand and proposal submitted.
+- **Steps:** CRIS export, cleaning and split; NAIP access test; location controls download; proposal.
+- **Gate:** proposal submitted with all datasets marked downloaded.
+- **Results:** 153,943 crashes exported; 130,704 usable; 2,774 K+A (2.12%); 74,294 unique tiles; spatial split balanced (K+A 2.10% to 2.13% across splits, 0 shared tiles); 200-tile NAIP sample verified; 288 trauma facilities and 8 urban areas downloaded. Proposal submitted Oct 12, 2026. Gotchas recorded in CLAUDE.md.
+
+### Phase 1: Data readiness and E1 baseline (IN PROGRESS, Oct 19 to 25)
+- **Goal:** all inputs ready and a records-only number on the board.
+- **Steps:**
+  - Setup: GitHub repo with docs, scripts and gitignored `data/`. Request MTSL-RoadRisk access. Accept the DINOv3 license. (Oct 19: repo layout built locally and `crashes_clean.csv` reproduction verified from a simulated fresh clone. Push and adding Elena pending.)
+  - A1: full NAIP download, 4-band TIFF. A2: spot-check 50 tiles per year. A3: PyTorch tile Dataset.
+  - B1: `features.parquet`. B2: location controls. B3: `evaluate.py`. B4: records-only XGBoost.
+- **Gate (go/no-go, Oct 25):** at least 99% of 74,294 tiles downloaded and non-empty; band order verified with NDVI; DataLoader returns `[B, 4, 224, 224]`; `features.parquet` has 130,704 rows and joins cleanly; E1 test AUPRC with CI reported through `evaluate.py`.
+
+### Phase 2: Encoders and tabular baselines (PLANNED, Oct 26 to Nov 1)
+- **Goal:** image representations and all records-only baselines.
+- **Steps:** A: frozen embeddings from ResNet-50, then DINOv3-SAT and SatlasPretrain, on the cluster; image-only model. B: FT-Transformer, LightGBM, CatBoost, TabPFN-2.5; records-only with and without location controls.
+- **Gate:** one embeddings file per encoder with the expected row count and no NaNs; every baseline scored through `evaluate.py` with its tuning budget recorded.
+
+### Phase 3: Fusion and RQ2 (PLANNED, Nov 2 to 8)
+- **Goal:** the RQ1 answer.
+- **Steps:** XGBoost on records plus each encoder's embeddings; end-to-end fusion model (stretch); RQ2 roadway-field ablation.
+- **Gate:** RQ1 table complete for at least the frozen-embedding fusion, with CIs, with and without location controls.
+
+### Phase 4: Fine-tuning and interpretation (PLANNED, Nov 9 to 15)
+- **Goal:** strongest model and figures.
+- **Steps:** optional encoder fine-tuning; Grad-CAM; optional single-scale BetaRisk reimplementation; CIs for every model.
+- **Gate:** a fine-tuned model replaces the frozen one only if it beats it on **validation** AUPRC (accuracy-regression check). Otherwise keep the frozen result.
+
+### Phase 5: RQ3, error analysis, poster draft (PLANNED, Nov 16 to 22)
+- **Goal:** complete results and a draft poster.
+- **Steps:** A: RQ3 random vs spatial split. B: error analysis by urban/rural and county. Both: poster draft.
+- **Gate:** both teammates have reviewed the draft; every number on it traces to a file in `results/`.
+
+### Buffer (Nov 23 to 29) and Final (Nov 30 to Dec 3)
+- No new experiments during Thanksgiving week. Final figures, proofread, print.
+
+## 4. Open Risks
+
+- **NAIP server reliability.** It returned 504 on Oct 12. Mitigation: resumable download with retries; start early; Track B does not depend on it in Phase 1.
+- **Cluster unknowns.** Internet access from compute nodes, storage quota for about 10 GB of tiles, job time limits. Decision needed before Phase 2: download on the cluster's login or transfer node, or download locally and copy up.
+- **Empty-tile threshold for TIFF.** The 5,000-byte rule was set on PNG output. Must be re-derived from the first TIFF batch before the full run is trusted.
+- **Band order.** Unverified. A wrong order would silently corrupt every image model.
+- **Spatial leakage at cell borders.** Tiles near a 2 km boundary overlap tiles in a neighboring cell. Quantify; add a buffer if it matters.
+- **Class imbalance.** 2.12% K+A, about 420 positives in test. CIs will be wide; differences between models may not be distinguishable.
+- **Timeline pressure.** Project presentation on Thursday Oct 22 falls inside Phase 1.
+- **Licenses.** DINOv3 (gated, Meta license) and TabPFN-2.5 (non-commercial). Fine for class and academic research; read before publishing.

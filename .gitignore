@@ -1,0 +1,32 @@
+# Data is shared outside git (see data/README.md). Only the README is tracked.
+data/*
+!data/README.md
+naip_tiles/
+*.parquet
+*.zip
+*.tif
+*.tiff
+
+# Results: keep small CSV and markdown summaries, ignore everything else
+# (checkpoints, embeddings, figures, logs). Git cannot filter by size, so keep
+# committed CSVs small by hand.
+results/**
+!results/.gitkeep
+!results/**/
+!results/**/*.csv
+!results/**/*.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# OS and editors
+.DS_Store
+.vscode/
+.idea/

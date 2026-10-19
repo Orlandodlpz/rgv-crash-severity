@@ -1,0 +1,11 @@
+# GPU-only extras for encoders and TabPFN. Install on top of requirements.txt:
+#   pip install -r requirements.txt -r requirements-gpu.txt
+# On the cluster, install torch for the cluster's CUDA version first (see
+# pytorch.org), then these.
+#
+# Licenses: DINOv3 weights are gated (accept Meta's license on Hugging Face and
+# run `hf auth login`). TabPFN-2.5 weights are non-commercial.
+
+transformers==5.*          # DINOv3 ViT-L/16 SAT-493M
+satlaspretrain-models==0.3.*
+tabpfn==9.*

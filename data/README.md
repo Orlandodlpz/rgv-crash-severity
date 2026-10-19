@@ -1,0 +1,86 @@
+# data/
+
+Nothing in this folder is in git except this README. Get the files from the team's shared folder (ask Orlando for the link) and copy them in with the layout below. Raw data never goes into git.
+
+After copying, verify the checksums (file copies between machines have silently served stale versions before):
+
+```bash
+shasum -a 256 data/*.csv data/location_controls/*      # macOS
+sha256sum     data/*.csv data/location_controls/*      # Linux
+```
+
+## Expected layout
+
+```
+data/
+  cris_cameron_2019_2023.csv
+  cris_hidalgo_2019_2021.csv
+  cris_hidalgo_2022_2023.csv
+  cris_starr_2019_2023.csv
+  cris_willacy_2019_2023.csv
+  crashes_clean.csv
+  crash_stats_output.txt
+  location_controls/
+    dshs_trauma_facilities_2026-10-01.csv
+    census2020_urban_areas_rgv.geojson
+    tl_2024_us_uac20.zip
+  naip_tiles/
+    2020/  2022/  fetch_log.csv
+```
+
+## Files
+
+### CRIS crash records (raw)
+
+Source: TxDOT CRIS Query (public), "Create an Attribute List" export, 37 crash-level columns, one row per crash. Each file has a 10-line disclaimer before the header row; `src/crash_stats.py` skips it.
+
+| File | Rows | sha256 |
+|---|---|---|
+| `cris_cameron_2019_2023.csv` | 47,035 | `da0420f473370118aa5140a26f7126b9f1e8c5ffd6adf74c6d78ec8440a006de` |
+| `cris_hidalgo_2019_2021.csv` | 56,940 | `9ef153464d0a4181c58fbc82291c7c86785dc3889588ab112e56ccfca22a35c5` |
+| `cris_hidalgo_2022_2023.csv` | 43,805 | `b809c6832080424f331de57dfed705561ae3974278deca056b5ceecbf5a23831` |
+| `cris_starr_2019_2023.csv` | 4,736 | `4872bbd711dea681c10ddfcadba03e9b9658fd4bc532a11ca352c8e8f1bb6eaf` |
+| `cris_willacy_2019_2023.csv` | 1,427 | `9e855279e4426aa66df2a7e08706b760bc08d00053fa38ab2f40ea45f51c2136` |
+| **Total** | **153,943** | |
+
+To re-export from scratch: CRIS Query, one county per query (the County field takes one at a time), 2019 to 2023. Hidalgo must be split by year because one query is capped at 75,000 crashes.
+
+### crashes_clean.csv (derived, locked)
+
+Built by `src/crash_stats.py` from the five CRIS files. **Single source of truth for joins and splits. Never regenerate it, never edit it by hand.**
+
+- 130,704 rows, 2,774 K+A (2.12%), 74,294 unique `tile_key`s.
+- Columns: `Crash ID, year, lat, lon, sev, y_ka, naip_year, tile_key, cell, split_spatial, split_random`.
+- `split_spatial` (seed 476): train 90,977, val 19,744, test 19,983. 0 tiles in more than one split.
+- sha256: `1829b54f93819e9e38c277646bed6e3c881ffbfa7545c1cb8a4c2089796e0532`
+- `crash_stats_output.txt` is the console output from the run that built it.
+
+To verify it reproduces (writes to a scratch file, never over the real one):
+
+```bash
+python src/crash_stats.py data/cris_*.csv --out /tmp/crashes_check.csv
+shasum -a 256 /tmp/crashes_check.csv    # must equal the hash above
+```
+
+### Location controls
+
+| File | Rows | Notes | sha256 |
+|---|---|---|---|
+| `location_controls/dshs_trauma_facilities_2026-10-01.csv` | 288 | Texas DSHS designated trauma facilities (22 Level I, 31 II, 62 III, 173 IV). Columns `LEVEL, FACILITY, CONTINGENT, EXPIRATION DATE, TSA, CITY (TX), ZIP`. **No coordinates**; Track B geocodes the Valley ones (13 in TSA V). | `a0f5cbcf6236aeaa493b8367c3753c2551a93c2e70ab03c2a6786a84b1e75526` |
+| `location_controls/census2020_urban_areas_rgv.geojson` | 8 | Census 2020 urban areas clipped to the Valley. **CRS is EPSG:4269 (NAD83)**, not 4326. | `5c6a64c12202c9210b8fd6ab218a9016bb89a50a0f7d75ab419f5cade269b936` |
+| `location_controls/tl_2024_us_uac20.zip` | n/a | National Census TIGER/Line 2024 urban areas (UAC20), the source of the clip above. | `efa943399ad65d81421167502732a0ee3774be663da499681b25e0b412cd81f9` |
+
+Sources: Texas DSHS trauma designation list (downloaded 2026-10-01); Census TIGER/Line 2024, UAC20 layer. The clipping step that produced the RGV GeoJSON is not scripted in this repo yet.
+
+### NAIP tiles
+
+Downloaded by `src/fetch_naip.py` into `data/naip_tiles/<naip_year>/<tile_key>.<ext>`.
+
+- Currently: a 200-tile RGB PNG sample (107 for 2020, 93 for 2022), all `ok` in `fetch_log.csv`.
+- Full run (Phase 1, A1): 74,294 4-band TIFFs, about 10 GB. Not downloaded yet.
+- The image service is only reachable from a machine with open internet. Run `python src/fetch_naip.py` (resumable; rerun until failures stop).
+- `fetch_log.csv` is rewritten on every run and only lists tiles from that run.
+
+### Handoff files (to be produced)
+
+Written to `data/` when they exist: `features.parquet` (Track B, 130,704 rows) and `embeddings_<encoder>.parquet` (Track A, one row per downloaded tile). Each gets a row count and a join check against `crashes_clean.csv` before anyone uses it.

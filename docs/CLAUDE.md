@@ -1,0 +1,116 @@
+# CLAUDE.md: Crash Severity from Aerial Imagery (CSCI 6379, Team 05)
+
+Project context and conventions. Read this first in every session.
+**Last Updated:** October 19, 2026
+
+## Interaction Mode: Always On
+
+**Use calibrated honesty for all work on this project, at all times, no exceptions.** Agree when the approach is right, push back plainly when it isn't, and don't manufacture agreement or hedge to avoid friction. This applies to code review, architecture decisions, data quality, experimental design, and any claims made in docs, results tables or commit messages, including anything already written in this file. If something in this project's plan is flawed, say so directly rather than deferring to what's documented.
+
+When correcting something: state the correction first, explain why, then give the path forward. When uncertain, say so and say what would resolve it.
+
+## Project Overview
+
+Deep Learning class research project (CSCI 6379, UTRGV, Fall 2026, Dr. Kim). Team 05: Orlando De Leon and Elena Sanchez. Deliverable is a poster with results, presented the week of Dec 4 to 10, 2026, with a possible conference paper afterwards.
+
+**Research question:** does NAIP aerial imagery of a crash location improve prediction of crash severity (fatal or suspected serious injury, KABCO K or A) beyond what the TxDOT CRIS crash report already records? Prior work predicts *where* crashes happen from imagery; this project asks what imagery adds about *how severe* an individual crash is.
+
+- **RQ1:** Does adding imagery to crash features improve K+A prediction? Compare records-only models (XGBoost, FT-Transformer), an image-only model, XGBoost on records plus frozen image embeddings, and an end-to-end fusion model. K+A AUPRC with 95% bootstrap CIs over grid cells, with and without the location controls.
+- **RQ2:** Can imagery recover the predictive value of the roadway attributes recorded in the crash report? Retrain without roadway fields, with and without imagery; report the fraction of lost AUPRC that imagery restores.
+- **RQ3:** How much does a random split overstate fusion performance compared with a spatially blocked split?
+
+**Hard constraints (never violate, never soften):**
+- **No outcome leakage.** Never use fields recorded because of the outcome as inputs: injury counts, death counts, or anything derived from them.
+- **Always evaluate on `split_spatial`.** Never re-split the data. `split_random` exists only for RQ3. Whole 2 km grid cells go to one split, so the same location never appears in two splits.
+- **Every model is scored with the one shared `evaluate.py`.** No model gets its own metric code.
+- **Never compare our numbers with numbers printed in other papers.** Other papers predict location risk on other data. A state-of-the-art comparison is valid only when both methods run on the same data, split and metric (see `SOTA_BASELINES.md`).
+- **Every model gets the same tuning budget.** State the budget in results.
+- **Report AUPRC and K+A recall, never accuracy as a headline.** K+A is 2.12% of crashes; a model that always predicts "not severe" is about 98% accurate.
+
+## Environment
+
+- **Data acquisition:** done on Orlando's machines (Windows PC and MacBook). The NAIP image service is only reachable from a machine with open internet.
+- **GPU compute:** UTRGV university cluster. Scheduler, GPU type, storage quotas and whether compute nodes have internet access are **not yet confirmed**. Confirm before the first GPU job.
+- **Software stack:** Python 3.13 in a venv. `requirements.txt` (CPU: pandas 3, numpy 2, geopandas, PyTorch, XGBoost, LightGBM, CatBoost, scikit-learn, tifffile) and `requirements-gpu.txt` (transformers for DINOv3, satlaspretrain-models, tabpfn), pinned to major version. Verified together on Oct 19, 2026.
+- **TIFF reader: tifffile plus imagecodecs, not rasterio.** We only need pixel arrays (location is in `tile_key`), and rasterio bundles its own GDAL next to the one pyogrio bundles, a known source of crashes when both load in one process. imagecodecs is required because the tiles are LZW compressed.
+- **Repo:** shared GitHub repo. Layout: `docs/`, `src/`, `notebooks/`, `results/`, `data/` (gitignored, tiles in `data/naip_tiles/`). Raw data is shared outside git (two CRIS files are over 20 MB, and the full tile set is several GB). `data/README.md` lists every file with row counts and sha256.
+
+### Data facts (verified)
+
+**CRIS crash records** (TxDOT CRIS Query, public, "Create an Attribute List" export):
+- 5 files: Cameron 2019 to 2023 (47,035 crashes), Hidalgo 2019 to 2021 (56,940), Hidalgo 2022 to 2023 (43,805), Starr 2019 to 2023 (4,736), Willacy 2019 to 2023 (1,427). Total 153,943. Hidalgo was split because CRIS Query caps one query at 75,000 crashes.
+- 37 crash-level columns, one row per crash. Each file starts with a **10-line disclaimer** before the header row (header line begins with `"Crash ID"`). `header_row()` in `crash_stats.py` finds it.
+- Severity text values: `K - FATAL INJURY`, `A - SUSPECTED SERIOUS INJURY`, `B - SUSPECTED MINOR INJURY`, `C - POSSIBLE INJURY`, `N - NOT INJURED`, `99 - UNKNOWN`. CRIS uses **N**, not O, for not injured. Unknown is dropped.
+- Missing coordinates appear as the string `No Data`.
+
+**`crashes_clean.csv`** (built by `crash_stats.py`, single source of truth for joins and splits):
+- Columns: `Crash ID, year, lat, lon, sev, y_ka, naip_year, tile_key, cell, split_spatial, split_random`.
+- 130,704 rows (crashes with coordinates and known severity). 2,774 are K+A (2.12%).
+- `tile_key` format: `<lat rounded to 4 dp>_<lon rounded to 4 dp>_<naip_year>`, e.g. `26.2028_-98.1167_2020`. 74,294 unique tiles.
+- `naip_year`: 2020 for 2019 to 2021 crashes, 2022 for 2022 to 2023 crashes.
+- Spatial split: 2 km grid cells computed from the rounded tile coordinates, assigned 70/15/15. Seed 476 was chosen from 500 candidates to balance split sizes and K+A rates: train 90,977 (K+A 2.13%), val 19,744 (2.10%), test 19,983 (2.11%). 0 tiles appear in more than one split.
+
+**NAIP imagery** (Texas Geographic Information Office image services):
+- Services: `https://imagery.geographic.texas.gov/server/rest/services/NAIP/NAIP20_NCCIR_60cm/ImageServer` and `.../NAIP22_NCCIR_60cm/ImageServer`, queried with `exportImage`.
+- Tiles: 224 x 224 px, about 0.6 m per pixel, about 134 m across, centered on the rounded crash location. Requested in EPSG:3857 with the box width scaled by 1/cos(latitude) so the ground footprint is 134.4 m.
+- Official catalog records cited in the proposal: NOAA InPort items 67553 (2020) and 71608 (2022).
+- `fetch_naip.py` downloads tiles, is resumable, and skips "empty" responses (under 5,000 bytes).
+
+**Location controls** (`data/location_controls/`):
+- `dshs_trauma_facilities_2026-10-01.csv`: 288 Texas DSHS designated trauma facilities (22 Level I, 31 Level II, 62 Level III, 173 Level IV) with city and ZIP only, **no coordinates**. 13 are in Trauma Service Area V (the Valley).
+- `census2020_urban_areas_rgv.geojson`: 8 Census 2020 urban areas clipped to the Valley, from `tl_2024_us_uac20.zip` (national file, also in that folder).
+
+## Locked Decisions
+
+Decisions already made. Do not re-litigate unless new evidence is presented, and if re-opened, say so explicitly.
+
+- **Region: Hidalgo, Cameron, Starr and Willacy counties, 2019 to 2023.** Data is in hand; Austin is a fallback only, not part of the plan.
+- **Target: binary K+A vs B, C and N.** Fatal alone is too rare (461 crashes).
+- **Spatial block split on 2 km cells**, fixed in `crashes_clean.csv`.
+- **NAIP 2020 and 2022 only.** The 2018 service returned blank tiles for about two thirds of Valley locations, so 2019 crashes use 2020 imagery (taken after the crash). This is a documented limitation for the paper.
+- **Primary metric: K+A AUPRC on the test set**, 95% bootstrap CIs resampling grid cells.
+- **Location controls: distance to nearest trauma facility and urban/rural status.** Motivated by data: K+A rate is 4.66% outside urban areas vs 1.82% inside.
+- **Guaranteed RQ1 result: XGBoost on records plus frozen image embeddings.** End-to-end fusion is the stretch goal.
+- **State-of-the-art image encoders (frozen):** ResNet-50 (ImageNet), DINOv3 ViT-L/16 SAT-493M (`facebook/dinov3-vitl16-pretrain-sat493m`, gated, license accepted on Hugging Face), SatlasPretrain `Aerial_SwinB_SI`. All take RGB only.
+- **State-of-the-art tabular baselines:** XGBoost, LightGBM, CatBoost, FT-Transformer, TabPFN-2.5 (fits: limit 100,000 training rows, our train set is 90,977; non-commercial license).
+- **Work split:** Track A, imagery (Orlando). Track B, records and evaluation (Elena). See BRIEFING.md for the handoff files.
+- **Branches (decided Oct 19):** one personal branch each, `orlando` and `elena`. Work and push only on your own branch. At each phase gate, open a pull request from your branch into `main`; Orlando merges as repo owner. After each merge, both of you merge `main` back into your own branch so you start the next phase with the other track's work. Never commit directly to `main` after the initial setup commit.
+
+## Provisional Values
+
+These have not been validated. Each says what would replace it.
+
+- **Tile rounding to 4 decimal places (about 11 m).** Crashes within about 11 m share a tile. Replace if spot checks show tiles off-center from the crash road.
+- **Empty-tile threshold of 5,000 bytes.** Set from blank responses of 244 and 694 bytes vs real PNG tiles of 50 to 99 KB. **Not yet checked for 4-band TIFF output.** Re-derive after the first TIFF batch.
+- **Band order R, G, B, NIR.** Assumed from the NAIP standard, not verified for these services. Verify with NDVI: vegetation pixels must have NIR well above red.
+- **2 km grid cell size.** Chosen to separate intersections without making splits too coarse. Adjacent cells can share edge context because 134 m tiles near a boundary overlap neighbors. A buffer zone may be needed; quantify before the paper.
+
+## Verification Rules
+
+- Every configuration change ships with its verification command.
+- Every phase ends with its gate check (see BRIEFING.md) before the next phase starts.
+- Every new data file gets a row count and a join check against `crashes_clean.csv` before anyone uses it.
+- Every model result goes through `evaluate.py` and is saved in `results/` with the model name, encoder, features used, split and tuning budget.
+- Never report a number from a run that used `split_random` except as part of RQ3.
+
+## Current Status
+
+- **Phase:** 1 (Data readiness and E1 baseline), Oct 19 to 25.
+- **Done:** Phase 0 (data acquisition and proposal). See BRIEFING.md for results.
+- **Done (Oct 19):** repo layout, `.gitignore`, requirements, README and `data/README.md`. Scripts moved to `src/` with repo-root defaults; `crash_stats.py` now refuses to overwrite an existing `--out` without `--force`. Gate passed from a simulated fresh clone with a new venv: `crashes_clean.csv` reproduced byte for byte (sha256 `1829b54f...`), 130,704 rows, 2,774 K+A, 74,294 tiles, train 90,977, val 19,744, test 19,983. Verify with `python src/crash_stats.py data/cris_*.csv --out /tmp/crashes_check.csv` and compare hashes.
+- **Next:** first commit and push to GitHub, add Elena, share the `data/` folder. Track A: full NAIP download (A1), tile spot check (A2), PyTorch tile loader (A3). Track B: `features.parquet`, location controls, `evaluate.py`, records-only XGBoost.
+- **Known gotchas discovered so far:**
+  - CRIS exports start with a 10-line disclaimer; severity uses N, not O; `No Data` strings for missing coordinates.
+  - CRIS Query caps one query at 75,000 crashes and the County field takes one county at a time.
+  - The NAIP 2018 service returns single-color tiles (all 0 or all 253) where it has no imagery, with HTTP 200. Detect by size, not status code.
+  - The NAIP image server returned 504 Gateway Timeout on the afternoon of Oct 12, 2026. Downloads must be resumable and retried.
+  - File copies between machines silently served stale versions once. After copying any script or data file, verify with a checksum.
+  - 11.5% of crashes lack coordinates and are K+A only 0.70% of the time (vs 2.12% with coordinates). Dropping them is a selection effect; report it.
+  - Running `crash_stats.py` with `--out data/crashes_clean.csv` would overwrite the locked splits. Always verify by writing to a scratch path and comparing sha256. The script now blocks overwrites unless `--force` is given.
+  - `split_random` depends on input file order (row order feeds the RNG, and `drop_duplicates` keeps the first). Pass the CRIS files in alphabetical order, as the shell glob does. `split_spatial` does not depend on order.
+  - NumPy does not guarantee the same `default_rng` stream across versions. Verified identical with numpy 2.5.4 and pandas 3.0.6 on Oct 19, 2026. Another reason to verify by hash and never regenerate.
+  - tifffile cannot read LZW-compressed TIFFs without `imagecodecs` installed. `fetch_naip.py` requests LZW.
+  - `census2020_urban_areas_rgv.geojson` is in EPSG:4269 (NAD83), not 4326. Set CRS explicitly when joining crash points, and compute `dist_trauma_km` in a projected CRS (for example UTM 14N, EPSG:32614), not in degrees.
+  - `fetch_log.csv` is rewritten on every `fetch_naip.py` run and only lists that run's tiles. A `--limit` sample after the full run replaces the full log.
+  - System Python on Orlando's Mac is 3.14 with no packages. Use the 3.13 venv.
+  - With personal branches synced only at phase gates, both branches will edit Current Status in this file and collide at merge time. Resolve by keeping both tracks' lines; the merge into `main` should never drop the other track's status.

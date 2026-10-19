@@ -1,0 +1,28 @@
+# CPU stack. Python 3.13. Verified to install together on 2026-10-19
+# (macOS arm64) and to reproduce data/crashes_clean.csv byte for byte.
+# Pinned to the major version; 0.x packages are pinned to the minor version
+# because 0.x minors can break the API.
+
+# data
+pandas==3.*
+numpy==2.*
+pyarrow==26.*
+geopandas==1.*
+pyogrio==0.13.*
+shapely==2.*
+requests==2.*
+
+# models
+scikit-learn==1.*
+xgboost==3.*
+lightgbm==4.*
+catboost==1.*
+torch==2.*
+torchvision==0.29.*
+
+# imagery: tifffile reads the 4-band NAIP TIFFs; imagecodecs is required to
+# decode their LZW compression (tifffile alone raises on LZW).
+tifffile>=2025.1
+imagecodecs>=2025.1
+
+matplotlib==3.*
