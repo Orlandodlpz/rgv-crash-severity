@@ -49,7 +49,7 @@ Value: lets us say "we reimplemented the closest prior method on our task," whic
 
 ## Tier 3: Run our method on their benchmark
 
-**MTSL-RoadRisk** (Elallaf et al.'s dataset):
+**MTSL-RoadRisk** (created by Liang et al. 2023, also used by Elallaf et al. 2026). **Required citation, agreed in the access form:** Liang, G., Zulu, J., Xing, X., & Jacobs, N. (2023). Unveiling Roadway Hazards: Enhancing Fatal Crash Risk Estimation through Multi-Scale Satellite Imagery and Self-Supervised Cross-Matching. IEEE J-STARS.
 - About 240,000 satellite images from 80,276 Texas locations in four metro areas, each at three zoom levels (about 1.2, 0.6 and 0.3 m per pixel).
 - Labels: 16,451 locations with fatal crashes, 63,825 without.
 - Access: by request through the Google Form on https://www.gb-liang.com/projects/mtsl-roadrisk
