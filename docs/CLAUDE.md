@@ -1,7 +1,7 @@
 # CLAUDE.md: Crash Severity from Aerial Imagery (CSCI 6379, Team 05)
 
 Project context and conventions. Read this first in every session.
-**Last Updated:** October 19, 2026
+**Last Updated:** October 20, 2026
 
 ## Interaction Mode: Always On
 
@@ -71,7 +71,7 @@ Decisions already made. Do not re-litigate unless new evidence is presented, and
 - **Primary metric: K+A AUPRC on the test set**, 95% bootstrap CIs resampling grid cells.
 - **Location controls: distance to nearest trauma facility and urban/rural status.** Motivated by data: K+A rate is 4.66% outside urban areas vs 1.82% inside.
 - **Guaranteed RQ1 result: XGBoost on records plus frozen image embeddings.** End-to-end fusion is the stretch goal.
-- **State-of-the-art image encoders (frozen):** ResNet-50 (ImageNet), DINOv3 ViT-L/16 SAT-493M (`facebook/dinov3-vitl16-pretrain-sat493m`, gated, license accepted on Hugging Face), SatlasPretrain `Aerial_SwinB_SI`. All take RGB only.
+- **State-of-the-art image encoders (frozen):** ResNet-50 (ImageNet), DINOv3 ViT-L/16 SAT-493M (`facebook/dinov3-vitl16-pretrain-sat493m`, gated: access requested Oct 20, 2026, pending review by Meta), SatlasPretrain `Aerial_SwinB_SI`. All take RGB only.
 - **State-of-the-art tabular baselines:** XGBoost, LightGBM, CatBoost, FT-Transformer, TabPFN-2.5 (fits: limit 100,000 training rows, our train set is 90,977; non-commercial license).
 - **Work split:** Track A, imagery (Orlando). Track B, records and evaluation (Elena). See BRIEFING.md for the handoff files.
 - **Branches (decided Oct 19):** one personal branch each, `orlando` and `elena`. Work and push only on your own branch. At each phase gate, open a pull request from your branch into `main`; Orlando merges as repo owner. After each merge, both of you merge `main` back into your own branch so you start the next phase with the other track's work. Never commit directly to `main` after the initial setup commit.
@@ -98,7 +98,8 @@ These have not been validated. Each says what would replace it.
 - **Phase:** 1 (Data readiness and E1 baseline), Oct 19 to 25.
 - **Done:** Phase 0 (data acquisition and proposal). See BRIEFING.md for results.
 - **Done (Oct 19):** repo layout, `.gitignore`, requirements, README and `data/README.md`. Scripts moved to `src/` with repo-root defaults; `crash_stats.py` now refuses to overwrite an existing `--out` without `--force`. Gate passed from a simulated fresh clone with a new venv: `crashes_clean.csv` reproduced byte for byte (sha256 `1829b54f...`), 130,704 rows, 2,774 K+A, 74,294 tiles, train 90,977, val 19,744, test 19,983. Verify with `python src/crash_stats.py data/cris_*.csv --out /tmp/crashes_check.csv` and compare hashes.
-- **Next:** first commit and push to GitHub, add Elena, share the `data/` folder. Track A: full NAIP download (A1), tile spot check (A2), PyTorch tile loader (A3). Track B: `features.parquet`, location controls, `evaluate.py`, records-only XGBoost.
+- **Next:** share the `data/` folder with Elena (repo is pushed and she has write access). Track A: full NAIP download (A1), tile spot check (A2), PyTorch tile loader (A3). Track B: `features.parquet`, location controls, `evaluate.py`, records-only XGBoost.
+- **Pending access (requested Oct 20):** DINOv3 (Meta review) and MTSL-RoadRisk (review, then a Data Use Agreement). If DINOv3 is not approved by Phase 2 (Oct 26), run ResNet-50 and SatlasPretrain first; both are open and nothing else waits on DINOv3.
 - **Known gotchas discovered so far:**
   - CRIS exports start with a 10-line disclaimer; severity uses N, not O; `No Data` strings for missing coordinates.
   - CRIS Query caps one query at 75,000 crashes and the County field takes one county at a time.

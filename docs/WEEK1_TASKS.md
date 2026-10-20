@@ -4,12 +4,12 @@ Go/no-go on Saturday Oct 25: records-only XGBoost result is in and the image dow
 
 ## Setup (Orlando, Sunday Oct 19)
 
-- [ ] **Create the GitHub repo and add Elena.**
+- [x] **Create the GitHub repo and add Elena.** Done Oct 19 (Orlandodlpz/rgv-crash-severity, Elena is elenavcodes, write access).
   Folders: `data/` (gitignored), `src/`, `notebooks/`, `results/`.
   *Done when:* Elena can clone it and run `crash_stats.py`.
 
-- [ ] **Request MTSL-RoadRisk access** (Google Form on https://www.gb-liang.com/projects/mtsl-roadrisk). Approval may take weeks, so ask now.
-- [ ] **Accept the DINOv3 license** on Hugging Face (facebook/dinov3-vitl16-pretrain-sat493m), so the model is ready for Week 2.
+- [x] **Request MTSL-RoadRisk access** (Google Form on https://www.gb-liang.com/projects/mtsl-roadrisk). Submitted Oct 20. If approved, they email a Data Use Agreement to sign; read its publication terms before signing.
+- [x] **Request DINOv3 access** on Hugging Face (facebook/dinov3-vitl16-pretrain-sat493m). Submitted Oct 20, pending review by Meta. Approval covers all 13 repos in the DINOv3 collection. Check status at huggingface.co/settings/gated-repos.
 
 ## Track A: Orlando
 

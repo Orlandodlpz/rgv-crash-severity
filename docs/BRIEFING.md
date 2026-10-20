@@ -1,6 +1,6 @@
 # BRIEFING.md: Crash Severity from Aerial Imagery, Execution Plan
 
-**Last Updated:** October 19, 2026
+**Last Updated:** October 20, 2026
 **Purpose:** The operational plan: what we're building, how the pieces fit, and the phased sequence to get there with minimal rework.
 
 > Relationship to other docs: CLAUDE.md tracks decisions and state. This document is the **execution plan**.
@@ -39,7 +39,7 @@ Each phase ends with a gate. The gate must pass before the next phase begins. Co
 ### Phase 1: Data readiness and E1 baseline (IN PROGRESS, Oct 19 to 25)
 - **Goal:** all inputs ready and a records-only number on the board.
 - **Steps:**
-  - Setup: GitHub repo with docs, scripts and gitignored `data/`. Request MTSL-RoadRisk access. Accept the DINOv3 license. (Oct 19: repo layout built locally and `crashes_clean.csv` reproduction verified from a simulated fresh clone. Push and adding Elena pending.)
+  - Setup: GitHub repo with docs, scripts and gitignored `data/`. Request MTSL-RoadRisk access. Accept the DINOv3 license. (Oct 19: repo live at Orlandodlpz/rgv-crash-severity, Elena added, `crashes_clean.csv` reproduction verified. Oct 20: MTSL-RoadRisk and DINOv3 access requested, both pending review.)
   - A1: full NAIP download, 4-band TIFF. A2: spot-check 50 tiles per year. A3: PyTorch tile Dataset.
   - B1: `features.parquet`. B2: location controls. B3: `evaluate.py`. B4: records-only XGBoost.
 - **Gate (go/no-go, Oct 25):** at least 99% of 74,294 tiles downloaded and non-empty; band order verified with NDVI; DataLoader returns `[B, 4, 224, 224]`; `features.parquet` has 130,704 rows and joins cleanly; E1 test AUPRC with CI reported through `evaluate.py`.
