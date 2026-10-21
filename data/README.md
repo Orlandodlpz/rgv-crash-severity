@@ -77,7 +77,7 @@ Sources: Texas DSHS trauma designation list (downloaded 2026-10-01); Census TIGE
 Downloaded by `src/fetch_naip.py` into `data/naip_tiles/<naip_year>/<tile_key>.<ext>`.
 
 - Currently: a 200-tile RGB PNG sample (107 for 2020, 93 for 2022), all `ok` in `fetch_log.csv`.
-- Full run (Phase 1, A1): 74,294 4-band TIFFs, about 10 GB. Not downloaded yet.
+- Full run (Phase 1, A1): 74,294 4-band TIFFs, about 15 GB (pilot median 205 KB per tile). Not downloaded yet. Pilot tiles and previews are in `data/naip_pilot/`; the Oct 12 PNG sample log is kept as `naip_tiles/fetch_log_png_sample_2026-10-12.csv`.
 - The image service is only reachable from a machine with open internet. Run `python src/fetch_naip.py` (resumable; rerun until failures stop).
 - `fetch_log.csv` is rewritten on every run and only lists tiles from that run.
 

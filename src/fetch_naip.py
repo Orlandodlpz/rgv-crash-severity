@@ -11,6 +11,7 @@ the crash location, taken from the most recent NAIP vintage at or before the
 crash year (column naip_year, written by crash_stats.py).
 """
 import argparse
+import io
 import math
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -18,10 +19,14 @@ from pathlib import Path
 
 import pandas as pd
 import requests
+import tifffile
 
 SERVICE = "https://imagery.geographic.texas.gov/server/rest/services/NAIP/NAIP{yy}_NCCIR_60cm/ImageServer/exportImage"
 SIZE_PX = 224
 GSD_M = 0.6
+# Blank responses outside coverage are 3,364 bytes as 4-band LZW TIFF (244 and 694
+# as PNG); real tiles are 172 to 225 KB (pilot, Oct 20 2026). Size is the fast
+# filter; is_blank() is the content check behind it.
 MIN_BYTES = 5000
 R_EARTH = 6378137.0
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +58,14 @@ def build_params(lat, lon, png):
     return p
 
 
+def is_blank(content):
+    """True if every band holds a single value, which is what the server returns
+    (all zeros, HTTP 200) where it has no imagery. Raises if the TIFF does not decode."""
+    arr = tifffile.imread(io.BytesIO(content))  # (H, W, bands), pixel interleaved
+    flat = arr.reshape(-1, arr.shape[-1]) if arr.ndim == 3 else arr.reshape(-1, 1)
+    return bool((flat.min(axis=0) == flat.max(axis=0)).all())
+
+
 def fetch_one(session, key, lat, lon, year, out_dir, png, retries=4):
     ext = "png" if png else "tif"
     path = out_dir / str(year) / f"{key}.{ext}"
@@ -69,6 +82,14 @@ def fetch_one(session, key, lat, lon, year, out_dir, png, retries=4):
                 # imagery. Real 224x224 tiles are tens of KB; blank ones are tiny.
                 if len(r.content) < MIN_BYTES:
                     return key, f"empty ({len(r.content)} bytes, no imagery here)"
+                if not png:
+                    try:
+                        if is_blank(r.content):
+                            return key, "empty (single value in every band)"
+                    except Exception as e:  # truncated or corrupt response: retry
+                        msg = f"undecodable TIFF ({len(r.content)} bytes): {e}"
+                        time.sleep(2 ** attempt)
+                        continue
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(r.content)
                 return key, "ok"

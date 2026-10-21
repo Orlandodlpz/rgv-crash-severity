@@ -70,9 +70,10 @@ Each phase ends with a gate. The gate must pass before the next phase begins. Co
 ## 4. Open Risks
 
 - **NAIP server reliability.** It returned 504 on Oct 12. Mitigation: resumable download with retries; start early; Track B does not depend on it in Phase 1.
-- **Cluster unknowns.** Internet access from compute nodes, storage quota for about 10 GB of tiles, job time limits. Decision needed before Phase 2: download on the cluster's login or transfer node, or download locally and copy up.
-- **Empty-tile threshold for TIFF.** The 5,000-byte rule was set on PNG output. Must be re-derived from the first TIFF batch before the full run is trusted.
-- **Band order.** Unverified. A wrong order would silently corrupt every image model.
+- **Cluster unknowns.** Internet access from compute nodes, storage quota for about 15 GB of tiles, job time limits. Decided Oct 20: download on Orlando's Mac, then rsync to the cluster during setup (Oct 23 to 25).
+- **Empty-tile threshold for TIFF.** Resolved Oct 20 (pilot): blank TIFFs are 3,364 bytes and all zeros; the rule is under 5,000 bytes or a single value in every band. Partial-coverage tiles along the river and coast are still open; A2 measures them.
+- **Band order.** Resolved Oct 20: R, G, B, NIR verified by service metadata, NDVI on 20 pilot tiles and false color previews.
+- **NAIP vintage shift.** 2022 tiles differ in color from 2020 tiles (pilot). Small label leakage risk (K+A 2.09% vs 2.16% by vintage) but a domain shift. A2 quantifies it; A3 may normalize per vintage.
 - **Spatial leakage at cell borders.** Tiles near a 2 km boundary overlap tiles in a neighboring cell. Quantify; add a buffer if it matters.
 - **Class imbalance.** 2.12% K+A, about 420 positives in test. CIs will be wide; differences between models may not be distinguishable.
 - **Timeline pressure.** Project presentation on Thursday Oct 22 falls inside Phase 1.
