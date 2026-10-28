@@ -1,7 +1,7 @@
 # CLAUDE.md: Crash Severity from Aerial Imagery (CSCI 6379, Team 05)
 
 Project context and conventions. Read this first in every session.
-**Last Updated:** October 20, 2026
+**Last Updated:** October 27, 2026
 
 ## Interaction Mode: Always On
 
@@ -54,11 +54,13 @@ Deep Learning class research project (CSCI 6379, UTRGV, Fall 2026, Dr. Kim). Tea
 - Services: `https://imagery.geographic.texas.gov/server/rest/services/NAIP/NAIP20_NCCIR_60cm/ImageServer` and `.../NAIP22_NCCIR_60cm/ImageServer`, queried with `exportImage`.
 - Tiles: 224 x 224 px, about 0.6 m per pixel, about 134 m across, centered on the rounded crash location. Requested in EPSG:3857 with the box width scaled by 1/cos(latitude) so the ground footprint is 134.4 m.
 - Official catalog records cited in the proposal: NOAA InPort items 67553 (2020) and 71608 (2022).
-- `fetch_naip.py` downloads tiles, is resumable, and marks a response empty if it is under 5,000 bytes or has a single value in every band. Undecodable TIFFs are retried.
+- `fetch_naip.py` downloads tiles, is resumable, and marks a tile empty if it has a single value in every band (single-tile mode also rejects responses under 5,000 bytes). Undecodable TIFFs are retried. The log is written line by line; after 10 failed requests in a row all workers pause and probe the server every 5 minutes; failed blocks get one retry pass at the end.
+- **Block fetch (since Oct 27):** tiles of the same year are grouped into 8x8 tile-footprint blocks; one `exportImage` request per block (up to about 2,000 px a side), and each tile is cut out at its own center. 5,304 requests instead of 74,294. Request time is mostly fixed server overhead (a 1,300 px block took about 7 s, the same as one tile), so this measured about 3 h for the full set vs about 66 h per tile. 12x12 blocks (about 2,900 px) were slower again.
+- **Block cut tiles validated (Oct 27):** for the 20 pilot tiles, cut-out vs directly fetched tiles differ by a mean of 0.0 to 3.5 (of 255), correlation 0.984 to 1.000. A direct tile shifted by half a pixel differs from itself by 4.0 to 5.5 (correlation 0.966 to 0.991), so the differences are sub-pixel resampling, not misplacement. Crop offset is at most 0.5 px (0.3 m). The 33 tiles fetched one per request on Oct 21 stay as they are.
 - **File format (pilot, Oct 20):** LZW TIFF, pixel interleaved. tifffile reads it as `(224, 224, 4)` uint8, height x width x band. Transpose to `(4, 224, 224)` for PyTorch.
 - **Band order R, G, B, NIR: verified (Oct 20).** Three independent checks: service metadata `bandNames` is Red, Green, Blue, Infrared for both years; NDVI on visibly green pixels (green above red and blue, so the test does not use NIR) is positive in 20 of 20 pilot tiles (0.04 to 0.48); false color previews show vegetation bright red and pavement not.
 - **Blank responses:** outside coverage the server returns HTTP 200 with a 3,364 byte TIFF, all zeros in all four bands. Real tiles are 172 to 225 KB (median 205 KB), so the full set is about 15 GB, not 10.
-- **Server speed:** pilot requests took 3.5 to 16.8 s each (median 6.4 s), one at a time. Measure real throughput at 6 workers in the first minutes of the full run.
+- **Server speed:** pilot requests took 3.5 to 16.8 s each (median 6.4 s), one at a time. Six workers fetching single tiles gave only 0.31 tiles/s (Oct 21), about twice one worker, so the server does not scale with parallel requests. The fix was fewer, larger requests (block fetch above), not more workers.
 - Pilot artifacts (gitignored): `data/naip_pilot/` with `pilot_report.csv`, `pilot_sheet.png` and per-tile previews. Built by `src/naip_pilot.py`.
 
 **Location controls** (`data/location_controls/`):
@@ -103,7 +105,8 @@ These have not been validated. Each says what would replace it.
 - **Phase:** 1 (Data readiness and E1 baseline), Oct 19 to 25.
 - **Done:** Phase 0 (data acquisition and proposal). See BRIEFING.md for results.
 - **Done (Oct 19):** repo layout, `.gitignore`, requirements, README and `data/README.md`. Scripts moved to `src/` with repo-root defaults; `crash_stats.py` now refuses to overwrite an existing `--out` without `--force`. Gate passed from a simulated fresh clone with a new venv: `crashes_clean.csv` reproduced byte for byte (sha256 `1829b54f...`), 130,704 rows, 2,774 K+A, 74,294 tiles, train 90,977, val 19,744, test 19,983. Verify with `python src/crash_stats.py data/cris_*.csv --out /tmp/crashes_check.csv` and compare hashes.
-- **Track A, A1 (Oct 20):** Step 0 and the pilot are done. Download runs on Orlando's Mac (server reachable, 276 GB free; cluster internet unknown), tiles go to the cluster by rsync during cluster setup Oct 23 to 25. Pilot verified band order, file format and the empty-tile rule on TIFF (see NAIP data facts). `fetch_naip.py` now also rejects single-value tiles and retries undecodable ones. Next: full run, then A2, then A3.
+- **Track A, A1 (Oct 20):** Step 0 and the pilot are done. Download runs on Orlando's Mac (server reachable, 276 GB free; cluster internet unknown), tiles go to the cluster by rsync during cluster setup Oct 23 to 25. Pilot verified band order, file format and the empty-tile rule on TIFF (see NAIP data facts). `fetch_naip.py` now also rejects single-value tiles and retries undecodable ones.
+- **Track A, A1 (Oct 27): Phase 1 gate of Oct 25 missed.** The first full run (Oct 21, 14:00) hit a server outage (504s) after 33 tiles and was stopped; it was also on pace for about 66 h, past the gate. Nothing ran Oct 22 to 26 and cluster setup (planned Oct 23 to 25) did not happen. Oct 27: block fetch built, validated and benchmarked (see NAIP data facts); full run started 22:11 on Orlando's Mac, estimated 3 to 6 h. Next: A2, A3, then cluster setup and a new gate date with Elena.
 - **Next:** share the `data/` folder with Elena (repo is pushed and she has write access). Track B: `features.parquet`, location controls, `evaluate.py`, records-only XGBoost.
 - **Access:** DINOv3 granted Oct 20 (covers all 13 repos in the DINOv3 collection). MTSL-RoadRisk requested Oct 20, pending review, then a Data Use Agreement.
 - **Known gotchas discovered so far:**
@@ -118,7 +121,9 @@ These have not been validated. Each says what would replace it.
   - NumPy does not guarantee the same `default_rng` stream across versions. Verified identical with numpy 2.5.4 and pandas 3.0.6 on Oct 19, 2026. Another reason to verify by hash and never regenerate.
   - tifffile cannot read LZW-compressed TIFFs without `imagecodecs` installed. `fetch_naip.py` requests LZW.
   - `census2020_urban_areas_rgv.geojson` is in EPSG:4269 (NAD83), not 4326. Set CRS explicitly when joining crash points, and compute `dist_trauma_km` in a projected CRS (for example UTM 14N, EPSG:32614), not in degrees.
-  - `fetch_log.csv` is rewritten on every `fetch_naip.py` run and only lists that run's tiles. A `--limit` sample after the full run replaces the full log.
+  - `fetch_log.csv` is rewritten on every `fetch_naip.py` run and only lists that run's tiles. A `--limit` sample after the full run replaces the full log. Since Oct 27 it is written line by line, so a killed run keeps its record; a retried tile appears twice and the last line wins (the finished run rewrites it deduplicated).
+  - The NAIP server failed in the afternoon twice (Oct 12, and Oct 21 from about 14:00, 504 Gateway Time-out and catalog timeouts). It was healthy the morning of Oct 20 and at 17:52 on Oct 27. If a run stalls, check the server before suspecting the code.
+  - `pkill -f fetch_naip.py` also kills any monitor or script whose command line contains that text. Use the PID, or a pattern only the real process has (`python -u src/fetch_naip.py`).
   - System Python on Orlando's Mac is 3.14 with no packages. Use the 3.13 venv.
   - With personal branches synced only at phase gates, both branches will edit Current Status in this file and collide at merge time. Resolve by keeping both tracks' lines; the merge into `main` should never drop the other track's status.
   - DINOv3 access is granted to Orlando's Hugging Face account, not to a machine. Any machine that downloads the weights needs `hf auth login` with a read token from that account (install `requirements-gpu.txt` first). On the cluster, download on a node with internet and point `HF_HOME` at storage with room for the ViT-L weights (about 1.2 GB).

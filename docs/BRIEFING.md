@@ -1,6 +1,6 @@
 # BRIEFING.md: Crash Severity from Aerial Imagery, Execution Plan
 
-**Last Updated:** October 20, 2026
+**Last Updated:** October 27, 2026
 **Purpose:** The operational plan: what we're building, how the pieces fit, and the phased sequence to get there with minimal rework.
 
 > Relationship to other docs: CLAUDE.md tracks decisions and state. This document is the **execution plan**.
@@ -43,6 +43,7 @@ Each phase ends with a gate. The gate must pass before the next phase begins. Co
   - A1: full NAIP download, 4-band TIFF. A2: spot-check 50 tiles per year. A3: PyTorch tile Dataset.
   - B1: `features.parquet`. B2: location controls. B3: `evaluate.py`. B4: records-only XGBoost.
 - **Gate (go/no-go, Oct 25):** at least 99% of 74,294 tiles downloaded and non-empty; band order verified with NDVI; DataLoader returns `[B, 4, 224, 224]`; `features.parquet` has 130,704 rows and joins cleanly; E1 test AUPRC with CI reported through `evaluate.py`.
+- **Gate status (Oct 27): missed.** Band order is verified. A1 was at 33 tiles on Oct 25 (server outage Oct 21, single-tile download too slow, then idle Oct 22 to 26). Block fetch restarted the full run on Oct 27, estimated 3 to 6 h. Track B status not yet reported in the repo. Phase 2 cannot start until the tiles are in; set a new gate date once A1 finishes and Track B reports.
 
 ### Phase 2: Encoders and tabular baselines (PLANNED, Oct 26 to Nov 1)
 - **Goal:** image representations and all records-only baselines.
