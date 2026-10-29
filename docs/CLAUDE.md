@@ -1,7 +1,7 @@
 # CLAUDE.md: Crash Severity from Aerial Imagery (CSCI 6379, Team 05)
 
 Project context and conventions. Read this first in every session.
-**Last Updated:** October 27, 2026
+**Last Updated:** October 28, 2026
 
 ## Interaction Mode: Always On
 
@@ -107,6 +107,7 @@ These have not been validated. Each says what would replace it.
 - **Done (Oct 19):** repo layout, `.gitignore`, requirements, README and `data/README.md`. Scripts moved to `src/` with repo-root defaults; `crash_stats.py` now refuses to overwrite an existing `--out` without `--force`. Gate passed from a simulated fresh clone with a new venv: `crashes_clean.csv` reproduced byte for byte (sha256 `1829b54f...`), 130,704 rows, 2,774 K+A, 74,294 tiles, train 90,977, val 19,744, test 19,983. Verify with `python src/crash_stats.py data/cris_*.csv --out /tmp/crashes_check.csv` and compare hashes.
 - **Track A, A1 (Oct 20):** Step 0 and the pilot are done. Download runs on Orlando's Mac (server reachable, 276 GB free; cluster internet unknown), tiles go to the cluster by rsync during cluster setup Oct 23 to 25. Pilot verified band order, file format and the empty-tile rule on TIFF (see NAIP data facts). `fetch_naip.py` now also rejects single-value tiles and retries undecodable ones.
 - **Track A, A1 (Oct 27): Phase 1 gate of Oct 25 missed.** The first full run (Oct 21, 14:00) hit a server outage (504s) after 33 tiles and was stopped; it was also on pace for about 66 h, past the gate. Nothing ran Oct 22 to 26 and cluster setup (planned Oct 23 to 25) did not happen. Oct 27: block fetch built, validated and benchmarked (see NAIP data facts); full run started 22:11 on Orlando's Mac, estimated 3 to 6 h. Next: A2, A3, then cluster setup and a new gate date with Elena.
+- **Track A, A1 (Oct 28): DONE.** Full run finished 01:54 in 3.7 h: 74,294 of 74,294 tiles saved (40,121 for 2020, 34,173 for 2022), 0 empty, 0 failed, 15 GB. Checked against `crashes_clean.csv`: no missing or extra files; sizes 87 KB to 250 KB (median 213 KB), none under the 5,000 byte blank threshold; 500 random tiles read as (224, 224, 4) uint8. Partial-coverage tiles (black edges along the river and coast) pass the empty rule and are not yet counted; A2 measures them. Next: A2, A3, cluster setup, new gate date with Elena.
 - **Next:** share the `data/` folder with Elena (repo is pushed and she has write access). Track B: `features.parquet`, location controls, `evaluate.py`, records-only XGBoost.
 - **Access:** DINOv3 granted Oct 20 (covers all 13 repos in the DINOv3 collection). MTSL-RoadRisk requested Oct 20, pending review, then a Data Use Agreement.
 - **Known gotchas discovered so far:**
