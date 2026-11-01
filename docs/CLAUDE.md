@@ -1,7 +1,7 @@
 # CLAUDE.md: Crash Severity from Aerial Imagery (CSCI 6379, Team 05)
 
 Project context and conventions. Read this first in every session.
-**Last Updated:** October 20, 2026
+**Last Updated:** November 1, 2026
 
 ## Interaction Mode: Always On
 
@@ -54,7 +54,17 @@ Deep Learning class research project (CSCI 6379, UTRGV, Fall 2026, Dr. Kim). Tea
 - Services: `https://imagery.geographic.texas.gov/server/rest/services/NAIP/NAIP20_NCCIR_60cm/ImageServer` and `.../NAIP22_NCCIR_60cm/ImageServer`, queried with `exportImage`.
 - Tiles: 224 x 224 px, about 0.6 m per pixel, about 134 m across, centered on the rounded crash location. Requested in EPSG:3857 with the box width scaled by 1/cos(latitude) so the ground footprint is 134.4 m.
 - Official catalog records cited in the proposal: NOAA InPort items 67553 (2020) and 71608 (2022).
-- `fetch_naip.py` downloads tiles, is resumable, and skips "empty" responses (under 5,000 bytes).
+- `fetch_naip.py` downloads tiles, is resumable, and marks a tile empty if it has a single value in every band (single-tile mode also rejects responses under 5,000 bytes). Undecodable TIFFs are retried. The log is written line by line; after 10 failed requests in a row all workers pause and probe the server every 5 minutes; failed blocks get one retry pass at the end.
+- **Block fetch (since Oct 27):** tiles of the same year are grouped into 8x8 tile-footprint blocks; one `exportImage` request per block (up to about 2,000 px a side), and each tile is cut out at its own center. 5,304 requests instead of 74,294. Request time is mostly fixed server overhead (a 1,300 px block took about 7 s, the same as one tile), so this measured about 3 h for the full set vs about 66 h per tile. 12x12 blocks (about 2,900 px) were slower again.
+- **Block cut tiles validated (Oct 27):** for the 20 pilot tiles, cut-out vs directly fetched tiles differ by a mean of 0.0 to 3.5 (of 255), correlation 0.984 to 1.000. A direct tile shifted by half a pixel differs from itself by 4.0 to 5.5 (correlation 0.966 to 0.991), so the differences are sub-pixel resampling, not misplacement. Crop offset is at most 0.5 px (0.3 m). The 33 tiles fetched one per request on Oct 21 stay as they are.
+- **File format (pilot, Oct 20):** LZW TIFF, pixel interleaved. tifffile reads it as `(224, 224, 4)` uint8, height x width x band. Transpose to `(4, 224, 224)` for PyTorch.
+- **Band order R, G, B, NIR: verified (Oct 20).** Three independent checks: service metadata `bandNames` is Red, Green, Blue, Infrared for both years; NDVI on visibly green pixels (green above red and blue, so the test does not use NIR) is positive in 20 of 20 pilot tiles (0.04 to 0.48); false color previews show vegetation bright red and pavement not.
+- **Blank responses:** outside coverage the server returns HTTP 200 with a 3,364 byte TIFF, all zeros in all four bands. Real tiles are 172 to 225 KB (median 205 KB), so the full set is about 15 GB, not 10.
+- **Server speed:** pilot requests took 3.5 to 16.8 s each (median 6.4 s), one at a time. Six workers fetching single tiles gave only 0.31 tiles/s (Oct 21), about twice one worker, so the server does not scale with parallel requests. The fix was fewer, larger requests (block fetch above), not more workers.
+- **Full set checked (A2, Nov 1):** 74,294 tiles, 0 with any no-data pixel (all four bands 0). The 10 southernmost tiles (Brownsville) and 10 easternmost (Port Isabel, South Padre) are full imagery; darkest pixel 7 (NIR over water). NAIP coverage extends past every crash location, so partial coverage is not an issue. Per-tile stats in `data/naip_tiles/tile_stats.csv`; summaries and contact sheets in `results/a2/`, built by `src/naip_spotcheck.py` (36 s on 8 cores).
+- **Tile rounding to 4 decimal places (about 11 m): confirmed (A2, Nov 1).** Crashes within about 11 m share a tile. On 50 random tiles per year, by eye, the center is on or touching a road in all but about 4 or 5 per year, which sit 15 to 30 m away in a lot, yard or field, none further (pilot: 18 of 20 on a road). Neighboring keys 0.0001 to 0.0003 degrees apart give near-duplicate tiles (seen at 25.8627, -97.4233 to -97.4236); they share a 2 km cell, so they stay in one split.
+- **Empty-tile rule: under 5,000 bytes, or a single value in every band. Validated.** Blank TIFFs are 3,364 bytes vs real tiles 87 KB minimum over the full set; both off-coverage probes caught by both tests; no partial tiles exist (above).
+- Pilot artifacts (gitignored): `data/naip_pilot/` with `pilot_report.csv`, `pilot_sheet.png` and per-tile previews. Built by `src/naip_pilot.py`.
 
 **Location controls** (`data/location_controls/`):
 - `dshs_trauma_facilities_2026-10-01.csv`: 288 Texas DSHS designated trauma facilities (22 Level I, 31 Level II, 62 Level III, 173 Level IV) with city and ZIP only, **no coordinates**. 13 are in Trauma Service Area V (the Valley).
@@ -80,9 +90,7 @@ Decisions already made. Do not re-litigate unless new evidence is presented, and
 
 These have not been validated. Each says what would replace it.
 
-- **Tile rounding to 4 decimal places (about 11 m).** Crashes within about 11 m share a tile. Replace if spot checks show tiles off-center from the crash road.
-- **Empty-tile threshold of 5,000 bytes.** Set from blank responses of 244 and 694 bytes vs real PNG tiles of 50 to 99 KB. **Not yet checked for 4-band TIFF output.** Re-derive after the first TIFF batch.
-- **Band order R, G, B, NIR.** Assumed from the NAIP standard, not verified for these services. Verify with NDVI: vegetation pixels must have NIR well above red.
+- **The two NAIP vintages look different.** In the pilot, 2022 tiles are brighter in the visible bands and darker in NIR than 2020 tiles (urban tile means: red 155 to 187 vs 127 to 160, NIR 116 to 132 vs 133 to 172; whole-tile NDVI about -0.2 vs about 0) and look softer. An image model can therefore tell 2019 to 2021 crashes from 2022 to 2023 crashes by color alone. Label leakage through this is small, because K+A is 2.09% for naip_year 2020 vs 2.16% for 2022, but it is a domain shift. **Confirmed on the full set (A2, Nov 1)**, mean over valid pixels, 2020 vs 2022: R 141.1 vs 145.5, G 143.1 vs 140.3, B 127.7 vs 132.5, NIR 153.6 vs 126.1; std 33 to 38 vs 39 to 44; tile NDVI mean 0.045 vs -0.081; median sharpness (Laplacian variance, green) 233 vs 159, so 2022 is about 32% softer. Stats in `results/a2/band_stats_by_year.csv`. Still provisional: normalizing per vintage in the A3 loader (vs one set of stats) and keeping crash year among the records features in every fusion model. Replace if per-vintage normalization does not reduce how well an image model separates the vintages.
 - **2 km grid cell size.** Chosen to separate intersections without making splits too coarse. Adjacent cells can share edge context because 134 m tiles near a boundary overlap neighbors. A buffer zone may be needed; quantify before the paper.
 
 ## Verification Rules
@@ -98,7 +106,11 @@ These have not been validated. Each says what would replace it.
 - **Phase:** 1 (Data readiness and E1 baseline), Oct 19 to 25.
 - **Done:** Phase 0 (data acquisition and proposal). See BRIEFING.md for results.
 - **Done (Oct 19):** repo layout, `.gitignore`, requirements, README and `data/README.md`. Scripts moved to `src/` with repo-root defaults; `crash_stats.py` now refuses to overwrite an existing `--out` without `--force`. Gate passed from a simulated fresh clone with a new venv: `crashes_clean.csv` reproduced byte for byte (sha256 `1829b54f...`), 130,704 rows, 2,774 K+A, 74,294 tiles, train 90,977, val 19,744, test 19,983. Verify with `python src/crash_stats.py data/cris_*.csv --out /tmp/crashes_check.csv` and compare hashes.
-- **Next:** share the `data/` folder with Elena (repo is pushed and she has write access). Track A: full NAIP download (A1), tile spot check (A2), PyTorch tile loader (A3). Track B: `features.parquet`, location controls, `evaluate.py`, records-only XGBoost.
+- **Track A, A1 (Oct 20):** Step 0 and the pilot are done. Download runs on Orlando's Mac (server reachable, 276 GB free; cluster internet unknown), tiles go to the cluster by rsync during cluster setup Oct 23 to 25. Pilot verified band order, file format and the empty-tile rule on TIFF (see NAIP data facts). `fetch_naip.py` now also rejects single-value tiles and retries undecodable ones.
+- **Track A, A1 (Oct 27): Phase 1 gate of Oct 25 missed.** The first full run (Oct 21, 14:00) hit a server outage (504s) after 33 tiles and was stopped; it was also on pace for about 66 h, past the gate. Nothing ran Oct 22 to 26 and cluster setup (planned Oct 23 to 25) did not happen. Oct 27: block fetch built, validated and benchmarked (see NAIP data facts); full run started 22:11 on Orlando's Mac, estimated 3 to 6 h. Next: A2, A3, then cluster setup and a new gate date with Elena.
+- **Track A, A1 (Oct 28): DONE.** Full run finished 01:54 in 3.7 h: 74,294 of 74,294 tiles saved (40,121 for 2020, 34,173 for 2022), 0 empty, 0 failed, 15 GB. Checked against `crashes_clean.csv`: no missing or extra files; sizes 87 KB to 250 KB (median 213 KB), none under the 5,000 byte blank threshold; 500 random tiles read as (224, 224, 4) uint8. Partial-coverage tiles (black edges along the river and coast) pass the empty rule and are not yet counted; A2 measures them. Next: A2, A3, cluster setup, new gate date with Elena.
+- **Track A, A2 (Nov 1): DONE.** `src/naip_spotcheck.py` read all 74,294 tiles: 0 partial coverage, tile rounding confirmed on 100 random tiles, vintage shift quantified (see NAIP data facts and Provisional Values). The 200 Oct 12 PNG sample tiles were deleted from `data/naip_tiles/` so only TIFFs go to the cluster. Cluster setup waits on a password reset for Orlando's account. Next: A3 tile Dataset.
+- **Next:** share the `data/` folder with Elena (repo is pushed and she has write access). Track B: `features.parquet`, location controls, `evaluate.py`, records-only XGBoost.
 - **Access:** DINOv3 granted Oct 20 (covers all 13 repos in the DINOv3 collection). MTSL-RoadRisk requested Oct 20, pending review, then a Data Use Agreement.
 - **Known gotchas discovered so far:**
   - CRIS exports start with a 10-line disclaimer; severity uses N, not O; `No Data` strings for missing coordinates.
@@ -112,8 +124,12 @@ These have not been validated. Each says what would replace it.
   - NumPy does not guarantee the same `default_rng` stream across versions. Verified identical with numpy 2.5.4 and pandas 3.0.6 on Oct 19, 2026. Another reason to verify by hash and never regenerate.
   - tifffile cannot read LZW-compressed TIFFs without `imagecodecs` installed. `fetch_naip.py` requests LZW.
   - `census2020_urban_areas_rgv.geojson` is in EPSG:4269 (NAD83), not 4326. Set CRS explicitly when joining crash points, and compute `dist_trauma_km` in a projected CRS (for example UTM 14N, EPSG:32614), not in degrees.
-  - `fetch_log.csv` is rewritten on every `fetch_naip.py` run and only lists that run's tiles. A `--limit` sample after the full run replaces the full log.
+  - `fetch_log.csv` is rewritten on every `fetch_naip.py` run and only lists that run's tiles. A `--limit` sample after the full run replaces the full log. Since Oct 27 it is written line by line, so a killed run keeps its record; a retried tile appears twice and the last line wins (the finished run rewrites it deduplicated).
+  - The NAIP server failed in the afternoon twice (Oct 12, and Oct 21 from about 14:00, 504 Gateway Time-out and catalog timeouts). It was healthy the morning of Oct 20 and at 17:52 on Oct 27. If a run stalls, check the server before suspecting the code.
+  - `pkill -f fetch_naip.py` also kills any monitor or script whose command line contains that text. Use the PID, or a pattern only the real process has (`python -u src/fetch_naip.py`).
   - System Python on Orlando's Mac is 3.14 with no packages. Use the 3.13 venv.
   - With personal branches synced only at phase gates, both branches will edit Current Status in this file and collide at merge time. Resolve by keeping both tracks' lines; the merge into `main` should never drop the other track's status.
   - DINOv3 access is granted to Orlando's Hugging Face account, not to a machine. Any machine that downloads the weights needs `hf auth login` with a read token from that account (install `requirements-gpu.txt` first). On the cluster, download on a node with internet and point `HF_HOME` at storage with room for the ViT-L weights (about 1.2 GB).
   - In shell edits, never use a sed address built from a grep that might not match: an empty line number makes `sed 'a'` insert after every line. Check the variable is set first, or use an editor tool.
+  - pandas 3 `groupby(...).apply(...)` no longer passes the grouping column to the result, so code that reads it afterwards fails. For per-group sampling use `groupby(col).sample(n=..., random_state=...)`.
+  - NAIP TIFFs read as `(H, W, 4)`, not `(4, H, W)`. Any code that assumes channels first will silently treat rows as bands. Transpose explicitly in the loader.

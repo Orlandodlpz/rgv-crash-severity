@@ -25,7 +25,7 @@ data/
     census2020_urban_areas_rgv.geojson
     tl_2024_us_uac20.zip
   naip_tiles/
-    2020/  2022/  fetch_log.csv
+    2020/  2022/  fetch_log.csv  tile_stats.csv
 ```
 
 ## Files
@@ -76,10 +76,11 @@ Sources: Texas DSHS trauma designation list (downloaded 2026-10-01); Census TIGE
 
 Downloaded by `src/fetch_naip.py` into `data/naip_tiles/<naip_year>/<tile_key>.<ext>`.
 
-- Currently: a 200-tile RGB PNG sample (107 for 2020, 93 for 2022), all `ok` in `fetch_log.csv`.
-- Full run (Phase 1, A1): 74,294 4-band TIFFs, about 10 GB. Not downloaded yet.
-- The image service is only reachable from a machine with open internet. Run `python src/fetch_naip.py` (resumable; rerun until failures stop).
-- `fetch_log.csv` is rewritten on every run and only lists tiles from that run.
+- Full run (Phase 1, A1, finished Oct 28): 74,294 4-band TIFFs (40,121 in `2020/`, 34,173 in `2022/`), 15 GB, 87 KB to 250 KB per tile (median 213 KB). 0 empty, 0 failed. Fetched with 8x8 block fetch in 3.7 h.
+- `tile_stats.csv`: one row per tile from `src/naip_spotcheck.py` (A2): county, no-data share, per-band sums over valid pixels, NDVI, sharpness. Summaries are in `results/a2/`.
+- Pilot tiles and previews are in `data/naip_pilot/`; the Oct 12 PNG sample log is kept as `naip_tiles/fetch_log_png_sample_2026-10-12.csv`.
+- The image service is only reachable from a machine with open internet. Run `python src/fetch_naip.py` (resumable; rerun until failures stop). Progress lines in `fetch_run.log` show the rate and hours left.
+- `fetch_log.csv` is rewritten on every run and only lists tiles from that run. It is written line by line; the last line per tile wins.
 
 ### Handoff files (to be produced)
 

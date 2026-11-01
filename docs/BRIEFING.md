@@ -1,6 +1,6 @@
 # BRIEFING.md: Crash Severity from Aerial Imagery, Execution Plan
 
-**Last Updated:** October 20, 2026
+**Last Updated:** November 1, 2026
 **Purpose:** The operational plan: what we're building, how the pieces fit, and the phased sequence to get there with minimal rework.
 
 > Relationship to other docs: CLAUDE.md tracks decisions and state. This document is the **execution plan**.
@@ -43,6 +43,9 @@ Each phase ends with a gate. The gate must pass before the next phase begins. Co
   - A1: full NAIP download, 4-band TIFF. A2: spot-check 50 tiles per year. A3: PyTorch tile Dataset.
   - B1: `features.parquet`. B2: location controls. B3: `evaluate.py`. B4: records-only XGBoost.
 - **Gate (go/no-go, Oct 25):** at least 99% of 74,294 tiles downloaded and non-empty; band order verified with NDVI; DataLoader returns `[B, 4, 224, 224]`; `features.parquet` has 130,704 rows and joins cleanly; E1 test AUPRC with CI reported through `evaluate.py`.
+- **Gate status (Oct 27): missed.** Band order is verified. A1 was at 33 tiles on Oct 25 (server outage Oct 21, single-tile download too slow, then idle Oct 22 to 26). Block fetch restarted the full run on Oct 27, estimated 3 to 6 h. Track B status not yet reported in the repo. Phase 2 cannot start until the tiles are in; set a new gate date once A1 finishes and Track B reports.
+- **A1 done (Oct 28):** 74,294 of 74,294 tiles, 0 empty, 0 failed, 3.7 h, 15 GB. Gate items left: A2 spot check, A3 DataLoader, all of Track B.
+- **A2 done (Nov 1):** 0 partial-coverage tiles, tile rounding confirmed, vintage shift quantified (2022 NIR 126 vs 154, about 32% softer). Gate items left: A3 DataLoader, all of Track B.
 
 ### Phase 2: Encoders and tabular baselines (PLANNED, Oct 26 to Nov 1)
 - **Goal:** image representations and all records-only baselines.
@@ -70,9 +73,10 @@ Each phase ends with a gate. The gate must pass before the next phase begins. Co
 ## 4. Open Risks
 
 - **NAIP server reliability.** It returned 504 on Oct 12. Mitigation: resumable download with retries; start early; Track B does not depend on it in Phase 1.
-- **Cluster unknowns.** Internet access from compute nodes, storage quota for about 10 GB of tiles, job time limits. Decision needed before Phase 2: download on the cluster's login or transfer node, or download locally and copy up.
-- **Empty-tile threshold for TIFF.** The 5,000-byte rule was set on PNG output. Must be re-derived from the first TIFF batch before the full run is trusted.
-- **Band order.** Unverified. A wrong order would silently corrupt every image model.
+- **Cluster unknowns.** Internet access from compute nodes, storage quota for about 15 GB of tiles, job time limits. Decided Oct 20: download on Orlando's Mac, then rsync to the cluster during setup (Oct 23 to 25).
+- **Empty-tile threshold for TIFF.** Resolved Oct 20 (pilot): blank TIFFs are 3,364 bytes and all zeros; the rule is under 5,000 bytes or a single value in every band. Partial coverage closed Nov 1 (A2): no tile in the full set has a no-data pixel.
+- **Band order.** Resolved Oct 20: R, G, B, NIR verified by service metadata, NDVI on 20 pilot tiles and false color previews.
+- **NAIP vintage shift.** 2022 tiles differ in color from 2020 tiles (pilot). Small label leakage risk (K+A 2.09% vs 2.16% by vintage) but a domain shift. A2 confirmed it on the full set (2022 NIR mean 126 vs 154, about 32% softer); A3 normalizes per vintage.
 - **Spatial leakage at cell borders.** Tiles near a 2 km boundary overlap tiles in a neighboring cell. Quantify; add a buffer if it matters.
 - **Class imbalance.** 2.12% K+A, about 420 positives in test. CIs will be wide; differences between models may not be distinguishable.
 - **Timeline pressure.** Project presentation on Thursday Oct 22 falls inside Phase 1.
