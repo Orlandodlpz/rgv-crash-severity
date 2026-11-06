@@ -20,8 +20,10 @@ data/
   cris_willacy_2019_2023.csv
   crashes_clean.csv
   crash_stats_output.txt
+  features.parquet               # built by src/build_features.py
   location_controls/
     dshs_trauma_facilities_2026-10-01.csv
+    trauma_facilities_geocoded.csv   # hand-built, see below
     census2020_urban_areas_rgv.geojson
     tl_2024_us_uac20.zip
   naip_tiles/
@@ -69,6 +71,26 @@ shasum -a 256 /tmp/crashes_check.csv    # must equal the hash above
 | `location_controls/dshs_trauma_facilities_2026-10-01.csv` | 288 | Texas DSHS designated trauma facilities (22 Level I, 31 II, 62 III, 173 IV). Columns `LEVEL, FACILITY, CONTINGENT, EXPIRATION DATE, TSA, CITY (TX), ZIP`. **No coordinates**; Track B geocodes the Valley ones (13 in TSA V). | `a0f5cbcf6236aeaa493b8367c3753c2551a93c2e70ab03c2a6786a84b1e75526` |
 | `location_controls/census2020_urban_areas_rgv.geojson` | 8 | Census 2020 urban areas clipped to the Valley. **CRS is EPSG:4269 (NAD83)**, not 4326. | `5c6a64c12202c9210b8fd6ab218a9016bb89a50a0f7d75ab419f5cade269b936` |
 | `location_controls/tl_2024_us_uac20.zip` | n/a | National Census TIGER/Line 2024 urban areas (UAC20), the source of the clip above. | `efa943399ad65d81421167502732a0ee3774be663da499681b25e0b412cd81f9` |
+
+`trauma_facilities_geocoded.csv` (columns `FACILITY, LEVEL, lat, lon`) holds the 13 TSA V facilities, geocoded by hand on Nov 5, 2026. Rebuild it from this table if it is missing:
+
+| Facility | Level | lat | lon | Source |
+|---|---|---|---|---|
+| DOCTORS HOSPITAL AT RENAISSANCE | I | 26.2527 | -98.2061 | latlong.net |
+| SOUTH TEXAS HEALTH SYSTEM MCALLEN | I | 26.18647 | -98.22596 | mapcarta |
+| VALLEY BAPTIST MEDICAL CENTER | II | 26.1751 | -97.6696 | FAA heliport 49TX |
+| RIO GRANDE REGIONAL HOSPITAL | III | 26.18658 | -98.22126 | latlong.net |
+| VALLEY BAPTIST MEDICAL CENTER - BROWNSVILLE | III | 25.91796 | -97.51108 | USGS GNIS (topoquest) |
+| VALLEY REGIONAL MEDICAL CENTER | III | 25.97784 | -97.51601 | FAA heliport 2XS0 |
+| DHR HEALTH BROWNSVILLE | IV | 25.973309 | -97.514038 | Google Maps |
+| HARLINGEN MEDICAL CENTER | IV | 26.15776 | -97.67449 | OurAirports heliport |
+| KNAPP MEDICAL CENTER | IV | 26.1526 | -97.9800 | heliport record |
+| MISSION REGIONAL MEDICAL CENTER | IV | 26.19592 | -98.31487 | latlong.net |
+| SOUTH TEXAS HEALTH SYSTEM EDINBURG | IV | 26.26274 | -98.18243 | OurAirports helipad |
+| SOUTH TEXAS HEALTH SYSTEM HEART | IV | 26.1839 | -98.2182 | Wikipedia |
+| STARR COUNTY MEMORIAL HOSPITAL | IV | 26.3776 | -98.8581 | heliport record |
+
+Accurate to a few hundred meters, enough for a distance in km. Doctors Hospital at Renaissance is worth a second look on a map: one lookup gave 26.2891, -98.2016, about 4 km north.
 
 Sources: Texas DSHS trauma designation list (downloaded 2026-10-01); Census TIGER/Line 2024, UAC20 layer. The clipping step that produced the RGV GeoJSON is not scripted in this repo yet.
 

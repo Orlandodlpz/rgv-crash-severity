@@ -22,13 +22,15 @@ Go/no-go on Saturday Oct 25: records-only XGBoost result is in and the image dow
 
 ## Track B: Elena
 
-- [ ] **B1. Feature table.** Build `features.parquet` from the 5 raw CRIS files. Encode categoricals, handle "No Data" and Unknown values, and drop outcome fields (injury and death counts).
+- [x] **B1. Feature table.** Done Nov 5 (`src/build_features.py`): 130,704 rows, 34 features in 4 groups, severity re-checked against `crashes_clean.csv`.
+  Original task: Build `features.parquet` from the 5 raw CRIS files. Encode categoricals, handle "No Data" and Unknown values, and drop outcome fields (injury and death counts).
   *Done when:* one row per Crash ID, 130,704 rows, and it joins cleanly to `crashes_clean.csv`.
-- [ ] **B2. Location controls.** Look up coordinates for the ~20 trauma facilities near the Valley and compute `dist_trauma_km`. Compute `is_urban` from `census2020_urban_areas_rgv.geojson`.
+- [x] **B2. Location controls.** Done Nov 5: `is_urban` and `dist_trauma_km` (13 TSA V facilities, coordinates in `data/README.md`), no missing values.
+  Original task: Look up coordinates for the ~20 trauma facilities near the Valley and compute `dist_trauma_km`. Compute `is_urban` from `census2020_urban_areas_rgv.geojson`.
   *Done when:* both columns are in `features.parquet` with no missing values.
-- [ ] **B3. `evaluate.py`.**
+- [x] **B3. `evaluate.py`.** Done Nov 5 (`src/evaluate.py`).
   *Done when:* it returns AUPRC with a 95% bootstrap CI over grid cells for any prediction file.
-- [ ] **B4. Records-only XGBoost on `split_spatial` (E1).**
+- [x] **B4. Records-only XGBoost on `split_spatial` (E1).** Done Nov 5: test AUPRC 0.090 [0.075, 0.110] vs 0.021 random. **Go.**
   *Done when:* test AUPRC with CI is reported. This is the Oct 25 go/no-go number.
 
 ## Check-in
