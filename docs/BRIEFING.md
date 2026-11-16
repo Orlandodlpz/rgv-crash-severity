@@ -44,6 +44,7 @@ Each phase ends with a gate. The gate must pass before the next phase begins. Co
   - B1: `features.parquet`. B2: location controls. B3: `evaluate.py`. B4: records-only XGBoost.
 - **Gate (go/no-go, Oct 25):** at least 99% of 74,294 tiles downloaded and non-empty; band order verified with NDVI; DataLoader returns `[B, 4, 224, 224]`; `features.parquet` has 130,704 rows and joins cleanly; E1 test AUPRC with CI reported through `evaluate.py`.
 - **Gate status (Oct 27): missed.** Band order is verified. A1 was at 33 tiles on Oct 25 (server outage Oct 21, single-tile download too slow, then idle Oct 22 to 26). Block fetch restarted the full run on Oct 27, estimated 3 to 6 h. Track B status not yet reported in the repo. Phase 2 cannot start until the tiles are in; set a new gate date once A1 finishes and Track B reports.
+- **Track B status (Nov 5):** B1 to B4 done. E1 records-only XGBoost test AUPRC 0.090 [0.075, 0.110] vs 0.021 random: **go**. Phase 2 Track B tabular baselines also done (LightGBM, CatBoost, FT-Transformer, all about 0.09); TabPFN-2.5 waits on a GPU. See CLAUDE.md Current Status.
 - **A1 done (Oct 28):** 74,294 of 74,294 tiles, 0 empty, 0 failed, 3.7 h, 15 GB. Gate items left: A2 spot check, A3 DataLoader, all of Track B.
 - **A2 done (Nov 1):** 0 partial-coverage tiles, tile rounding confirmed, vintage shift quantified (2022 NIR 126 vs 154, about 32% softer). Gate items left: A3 DataLoader, all of Track B.
 
