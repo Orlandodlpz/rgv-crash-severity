@@ -1,6 +1,6 @@
 # BRIEFING.md: Crash Severity from Aerial Imagery, Execution Plan
 
-**Last Updated:** November 1, 2026
+**Last Updated:** November 17, 2026
 **Purpose:** The operational plan: what we're building, how the pieces fit, and the phased sequence to get there with minimal rework.
 
 > Relationship to other docs: CLAUDE.md tracks decisions and state. This document is the **execution plan**.
@@ -47,11 +47,13 @@ Each phase ends with a gate. The gate must pass before the next phase begins. Co
 - **Track B status (Nov 5):** B1 to B4 done. E1 records-only XGBoost test AUPRC 0.090 [0.075, 0.110] vs 0.021 random: **go**. Phase 2 Track B tabular baselines also done (LightGBM, CatBoost, FT-Transformer, all about 0.09); TabPFN-2.5 waits on a GPU. See CLAUDE.md Current Status.
 - **A1 done (Oct 28):** 74,294 of 74,294 tiles, 0 empty, 0 failed, 3.7 h, 15 GB. Gate items left: A2 spot check, A3 DataLoader, all of Track B.
 - **A2 done (Nov 1):** 0 partial-coverage tiles, tile rounding confirmed, vintage shift quantified (2022 NIR 126 vs 154, about 32% softer). Gate items left: A3 DataLoader, all of Track B.
+- **A3 done (Nov 16):** `NaipTiles` returns `[B, 4, 224, 224]`. With Track B's Nov 5 results, every Phase 1 gate item is now met, three weeks late.
 
-### Phase 2: Encoders and tabular baselines (PLANNED, Oct 26 to Nov 1)
+### Phase 2: Encoders and tabular baselines (IN PROGRESS, Oct 26 to Nov 1, late)
 - **Goal:** image representations and all records-only baselines.
 - **Steps:** A: frozen embeddings from ResNet-50, then DINOv3-SAT and SatlasPretrain, on the cluster; image-only model. B: FT-Transformer, LightGBM, CatBoost, TabPFN-2.5; records-only with and without location controls.
 - **Gate:** one embeddings file per encoder with the expected row count and no NaNs; every baseline scored through `evaluate.py` with its tuning budget recorded.
+- **Status (Nov 17):** embeddings done on Orlando's Mac instead of the cluster: ResNet-50, DINOv3-SAT, Satlas, 74,294 rows each, all finite (8, 117 and 68 min). Track B tabular baselines done Nov 5 except TabPFN-2.5. Left: image-only model, TabPFN-2.5.
 
 ### Phase 3: Fusion and RQ2 (PLANNED, Nov 2 to 8)
 - **Goal:** the RQ1 answer.
@@ -74,10 +76,10 @@ Each phase ends with a gate. The gate must pass before the next phase begins. Co
 ## 4. Open Risks
 
 - **NAIP server reliability.** It returned 504 on Oct 12. Mitigation: resumable download with retries; start early; Track B does not depend on it in Phase 1.
-- **Cluster unknowns.** Internet access from compute nodes, storage quota for about 15 GB of tiles, job time limits. Decided Oct 20: download on Orlando's Mac, then rsync to the cluster during setup (Oct 23 to 25).
+- **Cluster unknowns.** Internet access from compute nodes, storage quota for about 15 GB of tiles, job time limits. Decided Oct 20: download on Orlando's Mac, then rsync to the cluster during setup (Oct 23 to 25). Nov 17: frozen embeddings ran on the Mac (M4, MPS), so the cluster is only needed for fine-tuning and TabPFN-2.5 on GPU; Orlando's account is waiting on a password reset.
 - **Empty-tile threshold for TIFF.** Resolved Oct 20 (pilot): blank TIFFs are 3,364 bytes and all zeros; the rule is under 5,000 bytes or a single value in every band. Partial coverage closed Nov 1 (A2): no tile in the full set has a no-data pixel.
 - **Band order.** Resolved Oct 20: R, G, B, NIR verified by service metadata, NDVI on 20 pilot tiles and false color previews.
-- **NAIP vintage shift.** 2022 tiles differ in color from 2020 tiles (pilot). Small label leakage risk (K+A 2.09% vs 2.16% by vintage) but a domain shift. A2 confirmed it on the full set (2022 NIR mean 126 vs 154, about 32% softer); A3 normalizes per vintage.
+- **NAIP vintage shift.** 2022 tiles differ in color from 2020 tiles (pilot). Small label leakage risk (K+A 2.09% vs 2.16% by vintage) but a domain shift. A2 confirmed it on the full set (2022 NIR mean 126 vs 154, about 32% softer); A3 normalizes per vintage, but every encoder still identifies the vintage (probe AUC 0.997 to 1.000). Redundant with `crash_year` in fusion; a stated limitation for image-only results.
 - **Spatial leakage at cell borders.** Tiles near a 2 km boundary overlap tiles in a neighboring cell. Quantify; add a buffer if it matters.
 - **Class imbalance.** 2.12% K+A, about 420 positives in test. CIs will be wide; differences between models may not be distinguishable.
 - **Timeline pressure.** Project presentation on Thursday Oct 22 falls inside Phase 1.

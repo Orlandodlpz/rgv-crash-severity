@@ -104,6 +104,15 @@ Downloaded by `src/fetch_naip.py` into `data/naip_tiles/<naip_year>/<tile_key>.<
 - The image service is only reachable from a machine with open internet. Run `python src/fetch_naip.py` (resumable; rerun until failures stop). Progress lines in `fetch_run.log` show the rate and hours left.
 - `fetch_log.csv` is rewritten on every run and only lists tiles from that run. It is written line by line; the last line per tile wins.
 
-### Handoff files (to be produced)
+### Handoff files
 
-Written to `data/` when they exist: `features.parquet` (Track B, 130,704 rows) and `embeddings_<encoder>.parquet` (Track A, one row per downloaded tile). Each gets a row count and a join check against `crashes_clean.csv` before anyone uses it.
+Each gets a row count and a join check against `crashes_clean.csv` before anyone uses it. Too big for git; swap them through the shared folder.
+
+| File | Producer | Rows | Columns | Size |
+|---|---|---|---|---|
+| `features.parquet` | Track B, `src/build_features.py` | 130,704 | keys, labels, 34 features, location controls | on Elena's machine; needs `location_controls/trauma_facilities_geocoded.csv` |
+| `embeddings_resnet50.parquet` | Track A, `src/embed.py` | 74,294 | `tile_key`, `emb_0` ... `emb_2047` | 616 MB |
+| `embeddings_dinov3_sat.parquet` | Track A | 74,294 | `tile_key`, `emb_0` ... `emb_1023` | 457 MB |
+| `embeddings_satlas_aerial.parquet` | Track A | 74,294 | `tile_key`, `emb_0` ... `emb_1023` | 457 MB |
+
+`embeddings_resnet50_scale.parquet` (plain ImageNet preprocessing) is only for the vintage comparison; do not use it in models. Run log with times and the vintage probe: `results/embeddings/embedding_runs.csv`. Console logs: `data/logs/`.
