@@ -23,6 +23,15 @@ removes groups from build_features.FEATURE_GROUPS (roadway, area,
 conditions, crash); --no-location removes is_urban and dist_trauma_km.
 Categorical columns stay categorical: XGBoost and LightGBM use them natively,
 CatBoost gets them as cat_features.
+
+Image embeddings (RQ1 and RQ2 fusion): --embeddings resnet50|dinov3_sat|
+satlas_aerial (or a path) joins data/embeddings_<name>.parquet onto the crashes
+by tile_key. The embedding is reduced with PCA to --pca components (default
+64; 0 keeps every dimension), fitted on the train split's tiles only, and
+added as columns img_0 ... img_K. Every crash must have its tile in the file.
+    python src/train_gbdt.py --model xgb --name "RQ1 XGBoost + ResNet-50" --embeddings resnet50
+    python src/train_gbdt.py --model xgb --name "RQ2 no roadway + ResNet-50" \
+        --embeddings resnet50 --drop-groups roadway
 """
 import argparse
 import re
@@ -101,6 +110,39 @@ def select_features(df, drop_groups, no_location):
     return X, cols, dropped
 
 
+def add_embeddings(df, X, tr, name, n_pca):
+    """Append image-embedding columns to X. PCA is fitted on train-split tiles only."""
+    from sklearn.decomposition import PCA
+    path = Path(name) if name.endswith(".parquet") else REPO_ROOT / "data" / f"embeddings_{name}.parquet"
+    if not path.exists():
+        sys.exit(f"{path} not found. Copy it from the shared folder into data/.")
+    emb = pd.read_parquet(path)
+    if "tile_key" not in emb.columns:
+        sys.exit(f"{path} has no tile_key column")
+    emb_cols = [c for c in emb.columns if c.startswith("emb_")]
+    keys = pd.Index(emb["tile_key"].astype(str))
+    if keys.has_duplicates:
+        sys.exit(f"{path}: duplicate tile_key values")
+    pos = keys.get_indexer(df["tile_key"].astype(str))
+    if (pos < 0).any():
+        sys.exit(f"{path}: {(pos < 0).sum():,} crashes have no embedding for their tile_key")
+    E = emb[emb_cols].to_numpy(dtype=np.float32)
+    if not np.isfinite(E).all():
+        sys.exit(f"{path}: non-finite values")
+    train_tiles = np.unique(pos[tr])
+    if n_pca and n_pca < E.shape[1]:
+        pca = PCA(n_components=n_pca, random_state=SEED).fit(E[train_tiles])
+        Z = pca.transform(E).astype(np.float32)
+        kept = f"PCA {n_pca} of {E.shape[1]} dims, {pca.explained_variance_ratio_.sum():.0%} of train variance"
+    else:
+        Z = E
+        kept = f"all {E.shape[1]} dims"
+    img = pd.DataFrame(Z[pos], columns=[f"img_{i}" for i in range(Z.shape[1])], index=X.index)
+    print(f"  embeddings: {path.name}, {len(keys):,} tiles, {kept} "
+          f"(fitted on {len(train_tiles):,} train tiles)")
+    return pd.concat([X, img], axis=1), f"{path.stem.replace('embeddings_', '')}+{kept.split(',')[0]}"
+
+
 def sample_params(rng, space):
     return {k: v[rng.integers(len(v))] for k, v in space.items()}
 
@@ -175,6 +217,8 @@ def main(default_model=None):
     ap.add_argument("--trials", type=int, default=30, help="tuning budget (default 30)")
     ap.add_argument("--drop-groups", nargs="*", default=[], help="feature groups to remove")
     ap.add_argument("--no-location", action="store_true", help="remove is_urban, dist_trauma_km")
+    ap.add_argument("--embeddings", help="resnet50, dinov3_sat, satlas_aerial, or a .parquet path")
+    ap.add_argument("--pca", type=int, default=64, help="PCA components for embeddings (0 = all)")
     ap.add_argument("--features", default=str(FEATURES))
     ap.add_argument("--results-dir", default=str(RESULTS))
     ap.add_argument("--scores", default=None, help="default <results-dir>/scores.csv")
@@ -186,6 +230,11 @@ def main(default_model=None):
     df = pd.read_parquet(args.features)
     df["Crash ID"] = df["Crash ID"].astype(str)
     X, cols, dropped = select_features(df, args.drop_groups, args.no_location)
+    image_note = None
+    if args.embeddings:
+        X, image_note = add_embeddings(df, X, df["split_spatial"].to_numpy() == "train",
+                                       args.embeddings, args.pca)
+        cols = list(X.columns)
     y = df["y_ka"].to_numpy()
     split = df["split_spatial"].to_numpy()
     tr, va, te = split == "train", split == "val", split == "test"
@@ -228,7 +277,8 @@ def main(default_model=None):
     print("\n".join(f"  {k:22s} {v:8.1f}" for k, v in imp.head(10).items()))
 
     groups = args.drop_groups + (["location"] if args.no_location else [])
-    notes = (f"{LABELS[model_name]} records-only; features={len(cols)}; dropped={'+'.join(groups) or 'none'}; "
+    kind = f"records + image ({image_note})" if image_note else "records-only"
+    notes = (f"{LABELS[model_name]} {kind}; features={len(cols)}; dropped={'+'.join(groups) or 'none'}; "
              f"budget={args.trials} random-search trials, early stopping on val; "
              f"best trial {best_i} val_auprc={val_ap:.4f}")
     test_file = out / "test_preds.csv"
