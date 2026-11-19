@@ -1,0 +1,13 @@
+timestamp,pred_file,naip_year,n,n_pos,base_rate,auprc,auprc_lo,auprc_hi,lift
+2026-11-19T14:39:31,results/image_only_xgboost_resnet_50/test_preds.csv,all,19983,422,0.0211,0.0322,0.0269,0.0393,1.52
+2026-11-19T14:39:37,results/image_only_xgboost_resnet_50/test_preds.csv,2020,11199,234,0.0209,0.0335,0.0269,0.0432,1.6
+2026-11-19T14:39:42,results/image_only_xgboost_resnet_50/test_preds.csv,2022,8784,188,0.0214,0.0313,0.0248,0.0429,1.46
+2026-11-19T14:39:52,results/image_only_xgboost_dinov3_sat/test_preds.csv,all,19983,422,0.0211,0.0326,0.0274,0.0406,1.55
+2026-11-19T14:39:58,results/image_only_xgboost_dinov3_sat/test_preds.csv,2020,11199,234,0.0209,0.0333,0.027,0.0449,1.6
+2026-11-19T14:40:03,results/image_only_xgboost_dinov3_sat/test_preds.csv,2022,8784,188,0.0214,0.0336,0.0249,0.052,1.57
+2026-11-19T14:40:13,results/image_only_xgboost_satlas/test_preds.csv,all,19983,422,0.0211,0.0362,0.0295,0.0477,1.71
+2026-11-19T14:40:19,results/image_only_xgboost_satlas/test_preds.csv,2020,11199,234,0.0209,0.0406,0.03,0.0569,1.94
+2026-11-19T14:40:24,results/image_only_xgboost_satlas/test_preds.csv,2022,8784,188,0.0214,0.0339,0.0262,0.0494,1.58
+2026-11-19T14:40:33,results/e1_xgboost_records_only_trauma_distance/test_preds.csv,all,19983,422,0.0211,0.0902,0.0749,0.1101,4.27
+2026-11-19T14:40:39,results/e1_xgboost_records_only_trauma_distance/test_preds.csv,2020,11199,234,0.0209,0.0819,0.0643,0.1111,3.92
+2026-11-19T14:40:44,results/e1_xgboost_records_only_trauma_distance/test_preds.csv,2022,8784,188,0.0214,0.104,0.0821,0.1334,4.86
