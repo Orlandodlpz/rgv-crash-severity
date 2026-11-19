@@ -1,7 +1,7 @@
 # CLAUDE.md: Crash Severity from Aerial Imagery (CSCI 6379, Team 05)
 
 Project context and conventions. Read this first in every session.
-**Last Updated:** November 17, 2026
+**Last Updated:** November 19, 2026
 
 ## Interaction Mode: Always On
 
@@ -125,8 +125,11 @@ These have not been validated. Each says what would replace it.
   - **RQ1, records + images vs E1 (0.090):** ResNet-50 0.090 (delta -0.000 [-0.011, +0.008]), DINOv3-SAT 0.087 (-0.003 [-0.019, +0.012]), Satlas 0.084 (-0.006 [-0.018, +0.007]). **No encoder adds anything** to the full crash report.
   - **RQ2, no roadway fields + images vs no roadway (0.076):** ResNet-50 0.068 (-0.008 [-0.018, -0.001]), DINOv3-SAT 0.065 (-0.011 [-0.021, -0.003]), Satlas 0.063 (-0.014 [-0.023, -0.006]). **Images do not recover the roadway fields; they lower AUPRC**, most for the aerial-pretrained encoders. Satlas with PCA 8 instead of 64: 0.068 [0.058, 0.081], still below 0.076, so the drop is not only from too many image columns.
   - Image components rarely enter the top 10 features; manner_of_collision, is_urban and light dominate in every run.
-  - Open: whether the end-to-end fusion model (stretch goal) is still worth building given these results; image-only model and its within-naip_year check (Track A).
-- **Next:** Track A: image-only model on embeddings (Phase 2 A step) scored through `evaluate.py`; check it within each naip_year. image-only model on embeddings (Phase 2 A step) scored through `evaluate.py`; check it within each naip_year. Cluster only needed if we fine-tune (Phase 4, likely cut). Track B: RQ3 (random vs spatial split) with E1 and the image runs; error analysis; TabPFN-2.5 only if a GPU becomes available. Together: decide on end-to-end fusion, then poster draft.
+  - Open: whether the end-to-end fusion model (stretch goal) is still worth building given these results.
+- **Track A, image-only model (Nov 19): DONE.** Same script and budget as Track B, no code change: `train_gbdt.py --model xgb --embeddings <encoder> --drop-groups roadway area conditions crash --no-location` leaves only the 64 PCA image columns (the scores.csv note still says "records + image" because that label is fixed in the script; `features=64` and the dropped list show it is image-only). Test AUPRC: ResNet-50 0.032 [0.027, 0.039], DINOv3-SAT 0.033 [0.027, 0.041], Satlas 0.036 [0.030, 0.048], vs base rate 0.021 and E1 0.090. ROC AUC 0.59 to 0.62. **Images alone carry a real but weak K+A signal at unseen locations** (lift 1.5 to 1.7x vs 4.3x for the crash report).
+  - **Within each naip_year** (`src/score_by_vintage.py`, rows in `results/scores_by_vintage.csv`): 2020 / 2022 AUPRC ResNet-50 0.034 / 0.031, DINOv3 0.033 / 0.034, Satlas 0.041 / 0.034, base rate 0.021 in both. The signal holds within each year, so it is not the vintage shortcut. E1 within year: 0.082 / 0.104.
+  - Satlas, the NAIP-pretrained encoder, is the best image-only model but the worst in fusion. Hypothesis for why images lower RQ2: image features let the model recognize places in the training cells, which does not transfer to held-out cells. RQ3 tests it: if true, images should help (or hurt less) on `split_random`.
+- **Next:** Track A: poster figures that do not depend on results (study area map, example tiles, pipeline diagram). Cluster only needed if we fine-tune (Phase 4, likely cut). Track B: RQ3 (random vs spatial split) with E1, the RQ1/RQ2 image runs and the three image-only runs; error analysis; TabPFN-2.5 only if a GPU becomes available. Together: decide on end-to-end fusion, then poster draft.
 - **Access:** DINOv3 granted Oct 20 (covers all 13 repos in the DINOv3 collection). MTSL-RoadRisk requested Oct 20, pending review, then a Data Use Agreement.
 - **Known gotchas discovered so far:**
   - CRIS exports start with a 10-line disclaimer; severity uses N, not O; `No Data` strings for missing coordinates.

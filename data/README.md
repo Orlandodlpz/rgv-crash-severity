@@ -70,6 +70,7 @@ shasum -a 256 /tmp/crashes_check.csv    # must equal the hash above
 |---|---|---|---|
 | `location_controls/dshs_trauma_facilities_2026-10-01.csv` | 288 | Texas DSHS designated trauma facilities (22 Level I, 31 II, 62 III, 173 IV). Columns `LEVEL, FACILITY, CONTINGENT, EXPIRATION DATE, TSA, CITY (TX), ZIP`. **No coordinates**; Track B geocodes the Valley ones (13 in TSA V). | `a0f5cbcf6236aeaa493b8367c3753c2551a93c2e70ab03c2a6786a84b1e75526` |
 | `location_controls/census2020_urban_areas_rgv.geojson` | 8 | Census 2020 urban areas clipped to the Valley. **CRS is EPSG:4269 (NAD83)**, not 4326. | `5c6a64c12202c9210b8fd6ab218a9016bb89a50a0f7d75ab419f5cade269b936` |
+| `location_controls/trauma_facilities_geocoded.csv` | 13 | The Valley (TSA V) trauma facilities with coordinates, geocoded by Elena. Columns `FACILITY, LEVEL, lat, lon`. Needed by `build_features.py` for `dist_trauma_km`; it must sit in `location_controls/`. | `8e197242765935ed0c16ad03812ce65d7c0cc37636fcbeb8ed869aefdf9eb310` |
 | `location_controls/tl_2024_us_uac20.zip` | n/a | National Census TIGER/Line 2024 urban areas (UAC20), the source of the clip above. | `efa943399ad65d81421167502732a0ee3774be663da499681b25e0b412cd81f9` |
 
 `trauma_facilities_geocoded.csv` (columns `FACILITY, LEVEL, lat, lon`) holds the 13 TSA V facilities, geocoded by hand on Nov 5, 2026. Rebuild it from this table if it is missing:
@@ -110,7 +111,7 @@ Each gets a row count and a join check against `crashes_clean.csv` before anyone
 
 | File | Producer | Rows | Columns | Size |
 |---|---|---|---|---|
-| `features.parquet` | Track B, `src/build_features.py` | 130,704 | keys, labels, 34 features, location controls | on Elena's machine; needs `location_controls/trauma_facilities_geocoded.csv` |
+| `features.parquet` | Track B, `src/build_features.py` | 130,704 | keys, labels, 34 features, location controls | 4.8 MB, sha256 `c750b67ba43f29d4d3ca204d461275d0b2cbad21fbe7cd9fcc739ebac82b7972`; rebuilt on Orlando's Mac Nov 19 with identical content |
 | `embeddings_resnet50.parquet` | Track A, `src/embed.py` | 74,294 | `tile_key`, `emb_0` ... `emb_2047` | 616 MB |
 | `embeddings_dinov3_sat.parquet` | Track A | 74,294 | `tile_key`, `emb_0` ... `emb_1023` | 457 MB |
 | `embeddings_satlas_aerial.parquet` | Track A | 74,294 | `tile_key`, `emb_0` ... `emb_1023` | 457 MB |

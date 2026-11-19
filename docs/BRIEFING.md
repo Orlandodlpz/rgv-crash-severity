@@ -1,6 +1,6 @@
 # BRIEFING.md: Crash Severity from Aerial Imagery, Execution Plan
 
-**Last Updated:** November 17, 2026
+**Last Updated:** November 19, 2026
 **Purpose:** The operational plan: what we're building, how the pieces fit, and the phased sequence to get there with minimal rework.
 
 > Relationship to other docs: CLAUDE.md tracks decisions and state. This document is the **execution plan**.
@@ -55,6 +55,7 @@ Each phase ends with a gate. The gate must pass before the next phase begins. Co
 - **Steps:** A: frozen embeddings from ResNet-50, then DINOv3-SAT and SatlasPretrain, on the cluster; image-only model. B: FT-Transformer, LightGBM, CatBoost, TabPFN-2.5; records-only with and without location controls.
 - **Gate:** one embeddings file per encoder with the expected row count and no NaNs; every baseline scored through `evaluate.py` with its tuning budget recorded.
 - **Status (Nov 17):** embeddings done on Orlando's Mac instead of the cluster: ResNet-50, DINOv3-SAT, Satlas, 74,294 rows each, all finite (8, 117 and 68 min). Track B tabular baselines done Nov 5 except TabPFN-2.5. Left: image-only model, TabPFN-2.5.
+- **Status (Nov 19):** image-only model done: test AUPRC 0.032 to 0.036 vs base rate 0.021, holds within each NAIP year. Phase 2 is done except TabPFN-2.5 (needs a GPU). RQ1 and RQ2 (Phase 3) done by Track B Nov 18: images add nothing to the full report and lower AUPRC without the roadway fields.
 
 ### Phase 3: Fusion and RQ2 (PLANNED, Nov 2 to 8)
 - **Goal:** the RQ1 answer.
