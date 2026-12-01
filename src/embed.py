@@ -5,6 +5,7 @@ Usage (from the repo root):
     python src/embed.py --encoder resnet50 --norm scale     # plain ImageNet preprocessing
     python src/embed.py --encoder dinov3_sat                # needs `hf auth login` (gated)
     python src/embed.py --encoder satlas_aerial
+    python src/embed.py --encoder dinov3_sat --packed       # on the cluster: packed array, no TIFFs
 
 Encoders: resnet50 (ImageNet, 2048-d average pool), dinov3_sat
 (facebook/dinov3-vitl16-pretrain-sat493m, 1024-d CLS token), satlas_aerial
@@ -16,9 +17,17 @@ one row per tile in crashes_clean.csv, float32. This is the handoff file in
 BRIEFING.md; fusion joins it to features.parquet on tile_key.
 
 Encoders take RGB only (NIR is dropped). Inputs go through NaipTiles
-(tile_dataset.py) with the encoder's own pretraining mean and std as the
-target, so with --norm vintage each NAIP year is standardized first and then
-mapped onto what the encoder expects.
+(tile_dataset.py). With --norm vintage each NAIP year is standardized with its
+own band stats, then put on the scale the encoder expects (input_targets()):
+ResNet-50 and DINOv3 normalize their input as (x - mean) / std, so they get
+the per-year z-scores directly; Satlas takes plain 0 to 1 input, so its
+z-scores are mapped onto the pooled NAIP stats. With --norm scale the input is
+the encoder's standard preprocessing with no vintage correction.
+
+Fixed Nov 30: until then --norm vintage mapped ResNet-50 and DINOv3 inputs onto
+their mean and std on the 0 to 1 scale and never applied (x - mean) / std, so
+those encoders saw inputs with mean about 0.45 and std about 0.22 instead of
+about 0 and 1. Embeddings made before the fix are in data/old_badnorm/.
 
 After embedding, a vintage probe: logistic regression from the embedding to
 naip_year, trained on split_spatial train tiles and scored (ROC AUC) on test
@@ -44,7 +53,8 @@ from sklearn.preprocessing import StandardScaler
 from torch.utils.data import DataLoader
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tile_dataset import IMAGENET_MEAN, IMAGENET_STD, REPO_ROOT, RGB, STATS_CSV, NaipTiles, tile_table  # noqa: E402
+from tile_dataset import (IMAGENET_MEAN, IMAGENET_STD, REPO_ROOT, RGB, STATS_CSV, NaipTiles,  # noqa: E402
+                          PackedTiles, tile_table)
 
 RUNS_CSV = REPO_ROOT / "results" / "embeddings" / "embedding_runs.csv"
 
@@ -117,6 +127,21 @@ def pooled_naip_rgb():
 ENCODERS = {"resnet50": build_resnet50, "dinov3_sat": build_dinov3, "satlas_aerial": build_satlas}
 
 
+def input_targets(mean, std, norm):
+    """target_mean, target_std for NaipTiles, given an encoder's (mean, std) from its builder.
+
+    NaipTiles with norm="vintage" outputs z * target_std + target_mean (0 to 1 scale),
+    or the z-scores themselves when the target is None. An encoder that normalizes its
+    input with (x - mean) / std expects that normalized value, which for NAIP mapped onto
+    the pretraining distribution is the z-score, so its target is None. An encoder with
+    no normalize step (mean None, Satlas) takes 0 to 1 input, so its z-scores go onto the
+    pooled NAIP stats. With norm="scale", NaipTiles itself applies (x / 255 - mean) / std.
+    """
+    if norm == "vintage":
+        return (None, None) if mean is not None else pooled_naip_rgb()
+    return mean, std
+
+
 def vintage_probe(emb, tiles, seed=0, n_train=20_000):
     train = np.flatnonzero(tiles.split_spatial.to_numpy() == "train")
     test = np.flatnonzero(tiles.split_spatial.to_numpy() == "test")
@@ -135,6 +160,8 @@ def main():
     ap.add_argument("--batch", type=int, default=128)
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--limit", type=int, default=None, help="first N tiles only, for a timing test")
+    ap.add_argument("--packed", action="store_true",
+                    help="read data/packed/naip_rgb_uint8.npy instead of the TIFFs (on the cluster)")
     args = ap.parse_args()
 
     suffix = "" if args.norm == "vintage" else f"_{args.norm}"
@@ -146,10 +173,11 @@ def main():
     if args.limit:
         tiles = tiles.head(args.limit)
     model, mean, std = ENCODERS[args.encoder]()
-    if mean is None and args.norm == "vintage":
-        mean, std = pooled_naip_rgb()  # map each year onto the pooled NAIP stats, then the 0 to 1 input
+    target_mean, target_std = input_targets(mean, std, args.norm)
     model = model.eval().to(device)
-    ds = NaipTiles(tiles.tile_key, tiles.naip_year, bands=RGB, norm=args.norm, target_mean=mean, target_std=std)
+    reader = PackedTiles if args.packed else NaipTiles
+    ds = reader(tiles.tile_key, tiles.naip_year, bands=RGB, norm=args.norm,
+                target_mean=target_mean, target_std=target_std)
     loader = DataLoader(ds, batch_size=args.batch, num_workers=args.workers, persistent_workers=True)
     print(f"{args.encoder}, norm {args.norm}, {len(ds):,} tiles on {device}")
 
