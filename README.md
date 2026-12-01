@@ -9,7 +9,9 @@ Start with [docs/CLAUDE.md](docs/CLAUDE.md) (decisions, data facts, gotchas) and
 ```
 docs/        project docs: CLAUDE.md, BRIEFING.md, WORK_SPLIT.md, WEEK1_TASKS.md,
              SOTA_BASELINES.md, FUTURE_ADDITIONS.md
-src/         scripts (crash_stats.py, fetch_naip.py, later features, evaluate.py, models)
+src/         scripts: data, features, evaluate.py, models, embed.py, finetune.py,
+             and experiments.py (the list of every experiment and its status)
+slurm/       job scripts for the UTRGV cradle cluster (fine-tuning, embeddings)
 notebooks/   exploration only; anything results depend on goes in src/
 results/     model outputs; only small CSV and markdown summaries are committed
 data/        all data, gitignored, shared outside git (see data/README.md)
@@ -41,6 +43,19 @@ shasum -a 256 /tmp/crashes_check.csv data/crashes_clean.csv    # Linux: sha256su
 ```
 
 Expected: 130,704 crashes, 2,774 K+A, 74,294 unique tiles, spatial split train 90,977, val 19,744, test 19,983 (seed 476), and the two hashes identical. The script refuses to overwrite an existing `--out` file unless you pass `--force`.
+
+## Run the experiments
+
+Every experiment, records and imagery, is one step in `src/experiments.py`. From the repo root:
+
+```bash
+python src/experiments.py status              # done / ready / running / waiting, per group
+python src/experiments.py run fixnorm         # run a group's ready steps; finished ones are skipped
+python src/experiments.py run finetune        # cluster steps: copies src/ and slurm/, then sbatch via ssh
+python src/experiments.py sync                # bring cluster results back (no checkpoints)
+```
+
+Groups: `fixnorm`, `frozen`, `finetune`, `combine`, `fusion_ft`, `rq3`, `vintage`. Every model row lands in `results/scores.csv` through `evaluate.py`. Cluster setup and gotchas are in [docs/CLAUDE.md](docs/CLAUDE.md) (Environment).
 
 ## Download NAIP tiles (Track A)
 

@@ -3,3 +3,5 @@ date,encoder,norm,file,rows,dims,minutes,device,vintage_probe_auc
 2026-11-16 17:40,resnet50,scale,embeddings_resnet50_scale.parquet,74294,2048,8.1,mps,0.9999
 2026-11-16 19:38,dinov3_sat,vintage,embeddings_dinov3_sat.parquet,74294,1024,116.7,mps,0.9984
 2026-11-17 11:50,satlas_aerial,vintage,embeddings_satlas_aerial.parquet,74294,1024,67.7,mps,0.9998
+2026-11-30 19:27,resnet50,vintage,embeddings_resnet50.parquet,74294,2048,8.2,mps,0.9975
+2026-12-01 02:51,dinov3_sat,vintage,embeddings_dinov3_sat.parquet,74294,1024,9.7,cuda,1.0

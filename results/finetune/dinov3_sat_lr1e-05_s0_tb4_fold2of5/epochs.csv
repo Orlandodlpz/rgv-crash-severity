@@ -1,0 +1,5 @@
+epoch,train_loss,val_auprc,val_roc_auc,lr,train_secs,total_secs,best
+1,0.09935,0.0384,0.6148,1e-05,77,106,True
+2,0.09757,0.0384,0.6356,9.93e-06,74,92,False
+3,0.09675,0.03785,0.6386,9.73e-06,74,89,False
+4,0.09618,0.03766,0.647,9.4e-06,74,89,False

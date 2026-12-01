@@ -22,6 +22,12 @@ Normalization (norm=):
   "scale": divide by 255, then (x - target_mean) / target_std if given. This is
       the standard preprocessing for an ImageNet encoder, with no vintage
       correction.
+Note the two modes use the target differently: "vintage" maps onto it (the
+output has that mean and std), "scale" normalizes by it (the output has mean
+about 0). Which target an encoder needs is decided in embed.input_targets().
+
+PackedTiles gives the same items from data/packed/naip_rgb_uint8.npy
+(pack_tiles.py) instead of the TIFFs, RGB only.
 """
 import sys
 import time
@@ -36,6 +42,7 @@ from torch.utils.data import DataLoader, Dataset
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TILES_DIR = REPO_ROOT / "data" / "naip_tiles"
 STATS_CSV = REPO_ROOT / "results" / "a2" / "band_stats_by_year.csv"
+PACK_DIR = REPO_ROOT / "data" / "packed"
 CRASHES = REPO_ROOT / "data" / "crashes_clean.csv"
 BANDS = ["r", "g", "b", "nir"]
 RGB = (0, 1, 2)
@@ -96,6 +103,33 @@ class NaipTiles(Dataset):
     def __getitem__(self, i):
         arr = tifffile.imread(self.path(i))
         x = np.ascontiguousarray(arr.transpose(2, 0, 1)[self.bands], dtype=np.float32)
+        a, b = self.affine[self.years[i]]
+        return torch.from_numpy(x * a + b), self.keys[i]
+
+
+class PackedTiles(NaipTiles):
+    """Same items as NaipTiles(bands=RGB), read from the packed array of pack_tiles.py
+    (data/packed/naip_rgb_uint8.npy, RGB only) instead of the TIFFs. Used on the
+    cluster, where only the packed array is copied."""
+
+    def __init__(self, tile_keys, naip_years, pack=PACK_DIR, **kw):
+        if kw.pop("bands", RGB) != RGB:
+            raise ValueError("the packed array holds RGB only")
+        super().__init__(tile_keys, naip_years, bands=RGB, **kw)
+        packed = pd.read_csv(Path(pack) / "tiles.csv")
+        self.rows = pd.Index(packed.tile_key).get_indexer(self.keys)
+        if (self.rows < 0).any():
+            raise ValueError(f"{(self.rows < 0).sum()} tile keys are not in {pack}/tiles.csv")
+        packed_years = packed.naip_year.to_numpy()[self.rows]
+        if (packed_years != np.asarray(self.years)).any():
+            raise ValueError("naip_year differs between the packed tiles.csv and the given years")
+        self.npy = Path(pack) / "naip_rgb_uint8.npy"
+        self.arr = None  # opened lazily, once per DataLoader worker
+
+    def __getitem__(self, i):
+        if self.arr is None:
+            self.arr = np.load(self.npy, mmap_mode="r")
+        x = self.arr[self.rows[i]].astype(np.float32)
         a, b = self.affine[self.years[i]]
         return torch.from_numpy(x * a + b), self.keys[i]
 

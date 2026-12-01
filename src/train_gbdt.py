@@ -24,6 +24,10 @@ conditions, crash); --no-location removes is_urban and dist_trauma_km.
 Categorical columns stay categorical: XGBoost and LightGBM use them natively,
 CatBoost gets them as cat_features.
 
+Split: --split-col split_spatial (default, every result) or split_random (RQ3
+only: the same model on a random split, to measure how much it overstates).
+Tuning, early stopping, PCA fitting and scoring all follow the chosen column.
+
 Image embeddings (RQ1 and RQ2 fusion): --embeddings resnet50|dinov3_sat|
 satlas_aerial (or a path) joins data/embeddings_<name>.parquet onto the crashes
 by tile_key. The embedding is reduced with PCA to --pca components (default
@@ -219,6 +223,8 @@ def main(default_model=None):
     ap.add_argument("--no-location", action="store_true", help="remove is_urban, dist_trauma_km")
     ap.add_argument("--embeddings", help="resnet50, dinov3_sat, satlas_aerial, or a .parquet path")
     ap.add_argument("--pca", type=int, default=64, help="PCA components for embeddings (0 = all)")
+    ap.add_argument("--split-col", default="split_spatial", choices=["split_spatial", "split_random"],
+                    help="split_spatial for every result; split_random only for RQ3")
     ap.add_argument("--features", default=str(FEATURES))
     ap.add_argument("--results-dir", default=str(RESULTS))
     ap.add_argument("--scores", default=None, help="default <results-dir>/scores.csv")
@@ -232,15 +238,15 @@ def main(default_model=None):
     X, cols, dropped = select_features(df, args.drop_groups, args.no_location)
     image_note = None
     if args.embeddings:
-        X, image_note = add_embeddings(df, X, df["split_spatial"].to_numpy() == "train",
+        X, image_note = add_embeddings(df, X, df[args.split_col].to_numpy() == "train",
                                        args.embeddings, args.pca)
         cols = list(X.columns)
     y = df["y_ka"].to_numpy()
-    split = df["split_spatial"].to_numpy()
+    split = df[args.split_col].to_numpy()
     tr, va, te = split == "train", split == "val", split == "test"
     ratio = (y[tr] == 0).sum() / max((y[tr] == 1).sum(), 1)
     print(f"{args.name} [{LABELS[model_name]}]: {len(cols)} features, train {tr.sum():,} / "
-          f"val {va.sum():,} / test {te.sum():,}")
+          f"val {va.sum():,} / test {te.sum():,} ({args.split_col})")
     print(f"  dropped: {dropped or 'none'}")
     missing_loc = [c for c in LOCATION_CONTROLS if c not in df.columns]
     if missing_loc and not args.no_location:
@@ -281,8 +287,10 @@ def main(default_model=None):
     notes = (f"{LABELS[model_name]} {kind}; features={len(cols)}; dropped={'+'.join(groups) or 'none'}; "
              f"budget={args.trials} random-search trials, early stopping on val; "
              f"best trial {best_i} val_auprc={val_ap:.4f}")
+    if args.split_col != "split_spatial":
+        notes += f"; split={args.split_col} (RQ3 only)"
     test_file = out / "test_preds.csv"
-    res = ev.evaluate(pd.read_csv(test_file), clean_path=args.clean)
+    res = ev.evaluate(pd.read_csv(test_file), split_col=args.split_col, clean_path=args.clean)
     print(f"\n{args.name}")
     print(ev.report(res, ev.PRECISIONS))
     pred_path = test_file.relative_to(REPO_ROOT) if test_file.resolve().is_relative_to(REPO_ROOT) \

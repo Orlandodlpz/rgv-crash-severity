@@ -112,8 +112,21 @@ Each gets a row count and a join check against `crashes_clean.csv` before anyone
 | File | Producer | Rows | Columns | Size |
 |---|---|---|---|---|
 | `features.parquet` | Track B, `src/build_features.py` | 130,704 | keys, labels, 34 features, location controls | 4.8 MB, sha256 `c750b67ba43f29d4d3ca204d461275d0b2cbad21fbe7cd9fcc739ebac82b7972`; rebuilt on Orlando's Mac Nov 19 with identical content |
-| `embeddings_resnet50.parquet` | Track A, `src/embed.py` | 74,294 | `tile_key`, `emb_0` ... `emb_2047` | 616 MB |
-| `embeddings_dinov3_sat.parquet` | Track A | 74,294 | `tile_key`, `emb_0` ... `emb_1023` | 457 MB |
+| `embeddings_resnet50.parquet` | Track A, `src/embed.py` (fixed norm, Nov 30, Mac) | 74,294 | `tile_key`, `emb_0` ... `emb_2047` | 610 MB, sha256 `c25fcb627e37ab85df0e85f029648e8bab9fec011db00ff4c0231d7a49f3c7ed` |
+| `embeddings_dinov3_sat.parquet` | Track A, `src/embed.py --packed` (fixed norm, Dec 1, cluster) | 74,294 | `tile_key`, `emb_0` ... `emb_1023` | 457 MB, sha256 `d75e76da12b6f8eab24de4e12f7cacb4cc307bf8b3533f6def3fff836bfe2a14` |
 | `embeddings_satlas_aerial.parquet` | Track A | 74,294 | `tile_key`, `emb_0` ... `emb_1023` | 457 MB |
 
-`embeddings_resnet50_scale.parquet` (plain ImageNet preprocessing) is only for the vintage comparison; do not use it in models. Run log with times and the vintage probe: `results/embeddings/embedding_runs.csv`. Console logs: `data/logs/`.
+`embeddings_resnet50_scale.parquet` (plain ImageNet preprocessing) is only for the vintage comparison; do not use it in models. `old_badnorm/` holds the ResNet-50 and DINOv3 files made before the Nov 30 normalization fix (see `src/embed.py`); do not use them.
+
+One-column image scores (cross-fitted, one row per tile, `tile_key`, `emb_0`), read with `train_gbdt.py --embeddings <name> --pca 0`. Small (about 1 MB each), rebuilt by `python src/experiments.py run frozen` and `run combine`:
+
+| File | Made by | sha256 |
+|---|---|---|
+| `embeddings_resnet50_frozen_oof.parquet` | `src/frozen_oof.py` | `777da394b6380547e1e06c9cb79408a4441a8eced54116951dc74e5592f8a357` |
+| `embeddings_dinov3_sat_frozen_oof.parquet` | `src/frozen_oof.py` | `5c6e7d7ea5ab60140b2d80455035befb612a0056b117e50887e4e31d8d874ca6` |
+| `embeddings_resnet50_ft_oof.parquet` | `src/crossfit.py` from 5 fine-tuned fold runs | `c078b3f6668c67dda8aea8b949acc20f2db59005fcc819560215e8f32c28ef61` |
+| `embeddings_dinov3_sat_ft_oof.parquet` | `src/crossfit.py` from 5 fine-tuned fold runs | `c4d4399d449775284089e6b2569eb6a205d0bbe52aaac1b08b11203da90c2b16` |
+
+### Packed tiles (for the cluster)
+
+`packed/` holds every tile as one array, so the cluster does not need 74,294 TIFFs: `naip_rgb_uint8.npy` (74,294 x 3 x 224 x 224 uint8, RGB, raw values, 11.2 GB), `tiles.csv` (row, tile_key, naip_year, split_spatial, in `tile_table()` order) and `SHA256SUMS`. Built by `python src/pack_tiles.py` (checks 500 random rows against their TIFFs); verify a copy with `shasum -a 256 -c SHA256SUMS` (Linux: `sha256sum -c`). Run log with times and the vintage probe: `results/embeddings/embedding_runs.csv`. Console logs: `data/logs/`.

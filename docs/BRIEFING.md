@@ -1,6 +1,6 @@
 # BRIEFING.md: Crash Severity from Aerial Imagery, Execution Plan
 
-**Last Updated:** November 19, 2026
+**Last Updated:** December 1, 2026
 **Purpose:** The operational plan: what we're building, how the pieces fit, and the phased sequence to get there with minimal rework.
 
 > Relationship to other docs: CLAUDE.md tracks decisions and state. This document is the **execution plan**.
@@ -10,7 +10,7 @@
 A pipeline that predicts whether a crash in the Rio Grande Valley was fatal or seriously injurious (K+A), from the crash report, from aerial imagery of its location, and from both, then measures what imagery adds and whether it holds at unseen locations.
 
 **Inputs:** 130,704 CRIS crash records (37 crash-level fields), 74,294 NAIP tiles (224 x 224 px, 4 bands, about 0.6 m), and two location controls per crash (distance to nearest trauma facility, urban or rural).
-**Outputs:** results tables for RQ1 to RQ3 with K+A AUPRC and 95% bootstrap CIs, a state-of-the-art comparison table, Grad-CAM figures, and the class poster (week of Dec 4 to 10, 2026).
+**Outputs:** results tables for RQ1 to RQ3 with K+A AUPRC and 95% bootstrap CIs, a state-of-the-art comparison table, figures, and a paper (changed from a poster on Nov 30; deadline and format to confirm).
 **Constraint driving every decision:** honest evaluation on held-out locations. Spatial split, no outcome leakage, one shared evaluation script, equal tuning budgets.
 
 ## 2. Integration Map
@@ -57,20 +57,23 @@ Each phase ends with a gate. The gate must pass before the next phase begins. Co
 - **Status (Nov 17):** embeddings done on Orlando's Mac instead of the cluster: ResNet-50, DINOv3-SAT, Satlas, 74,294 rows each, all finite (8, 117 and 68 min). Track B tabular baselines done Nov 5 except TabPFN-2.5. Left: image-only model, TabPFN-2.5.
 - **Status (Nov 19):** image-only model done: test AUPRC 0.032 to 0.036 vs base rate 0.021, holds within each NAIP year. Phase 2 is done except TabPFN-2.5 (needs a GPU). RQ1 and RQ2 (Phase 3) done by Track B Nov 18: images add nothing to the full report and lower AUPRC without the roadway fields.
 
-### Phase 3: Fusion and RQ2 (PLANNED, Nov 2 to 8)
+### Phase 3: Fusion and RQ2 (DONE, Nov 18; rerun Dec 1)
 - **Goal:** the RQ1 answer.
 - **Steps:** XGBoost on records plus each encoder's embeddings; end-to-end fusion model (stretch); RQ2 roadway-field ablation.
 - **Gate:** RQ1 table complete for at least the frozen-embedding fusion, with CIs, with and without location controls.
+- **Status (Dec 1):** rerun for ResNet-50 and DINOv3 after the Nov 30 normalization fix (`embed.py`), plus fusion with one cross-fitted image score per tile. Images still add nothing to the full report (RQ1 gaps -0.007 to +0.001) and do not recover the roadway fields (RQ2 gaps -0.012 to +0.003). End-to-end fusion: proposed to drop, since fusion with a fine-tuned image score already tests a trained image model. Numbers in CLAUDE.md Current Status.
 
-### Phase 4: Fine-tuning and interpretation (PLANNED, Nov 9 to 15)
+### Phase 4: Fine-tuning and interpretation (fine-tuning DONE Dec 1; interpretation open)
 - **Goal:** strongest model and figures.
 - **Steps:** optional encoder fine-tuning; Grad-CAM; optional single-scale BetaRisk reimplementation; CIs for every model.
 - **Gate:** a fine-tuned model replaces the frozen one only if it beats it on **validation** AUPRC (accuracy-regression check). Otherwise keep the frozen result.
+- **Status (Dec 1):** ResNet-50 (all layers) and DINOv3 (last 4 blocks) fine-tuned on the cradle cluster: LR sweep, 3 seeds, 5 cross-fitting folds each, 19 runs, about 3 GPU-hours. Image-only test AUPRC 0.036 for both vs 0.033 to 0.035 frozen; no change in fusion. On val, DINOv3 fine-tuned beats frozen (0.038 to 0.040 vs 0.036 to 0.038) and ResNet-50 about ties. Grad-CAM and BetaRisk not started.
 
-### Phase 5: RQ3, error analysis, poster draft (PLANNED, Nov 16 to 22)
+### Phase 5: RQ3, error analysis, paper draft (RQ3 DONE Dec 1; rest open)
 - **Goal:** complete results and a draft poster.
 - **Steps:** A: RQ3 random vs spatial split. B: error analysis by urban/rural and county. Both: poster draft.
 - **Gate:** both teammates have reviewed the draft; every number on it traces to a file in `results/`.
+- **Status (Dec 1):** RQ3 done for E1, no roadway and the three encoders (fusion and image-only) on `split_random`: E1 0.075 vs 0.090 spatial (within noise), images add nothing on either split. Error analysis needs a script. The deliverable is now a paper.
 
 ### Buffer (Nov 23 to 29) and Final (Nov 30 to Dec 3)
 - No new experiments during Thanksgiving week. Final figures, proofread, print.
@@ -78,7 +81,7 @@ Each phase ends with a gate. The gate must pass before the next phase begins. Co
 ## 4. Open Risks
 
 - **NAIP server reliability.** It returned 504 on Oct 12. Mitigation: resumable download with retries; start early; Track B does not depend on it in Phase 1.
-- **Cluster unknowns.** Internet access from compute nodes, storage quota for about 15 GB of tiles, job time limits. Decided Oct 20: download on Orlando's Mac, then rsync to the cluster during setup (Oct 23 to 25). Nov 17: frozen embeddings ran on the Mac (M4, MPS), so the cluster is only needed for fine-tuning and TabPFN-2.5 on GPU; Orlando's account is waiting on a password reset.
+- **Cluster.** Resolved Nov 30: cradle works (A100 80 GB on `kimq`, L40S on `gpul40q`), login node has internet, tiles copied as one packed array. Remaining risk: ssh from off campus dropped for about an hour on Dec 1; jobs keep running, so plan around it rather than waiting on it.
 - **Empty-tile threshold for TIFF.** Resolved Oct 20 (pilot): blank TIFFs are 3,364 bytes and all zeros; the rule is under 5,000 bytes or a single value in every band. Partial coverage closed Nov 1 (A2): no tile in the full set has a no-data pixel.
 - **Band order.** Resolved Oct 20: R, G, B, NIR verified by service metadata, NDVI on 20 pilot tiles and false color previews.
 - **NAIP vintage shift.** 2022 tiles differ in color from 2020 tiles (pilot). Small label leakage risk (K+A 2.09% vs 2.16% by vintage) but a domain shift. A2 confirmed it on the full set (2022 NIR mean 126 vs 154, about 32% softer); A3 normalizes per vintage, but every encoder still identifies the vintage (probe AUC 0.997 to 1.000). Redundant with `crash_year` in fusion; a stated limitation for image-only results.
