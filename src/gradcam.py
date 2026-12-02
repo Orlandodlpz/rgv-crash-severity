@@ -1,7 +1,7 @@
 """Grad-CAM for the fine-tuned ResNet-50: where the K+A image model looks (paper figure).
 
 Usage (from the repo root, on the Mac; about a minute on CPU):
-    python src/gradcam.py        # -> docs/paper/figures/gradcam.jpg
+    python src/gradcam.py        # -> docs/report/figures/gradcam.jpg
 
 Model: finetune.py run resnet50_lr0.0001_s0 (all of split_spatial train, best
 epoch by val AUPRC). Its best.pt is copied from the cluster to
