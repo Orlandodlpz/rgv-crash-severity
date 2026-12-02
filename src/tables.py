@@ -99,13 +99,15 @@ def rq1_rq2():
     for label, g1, g2, io in variants:
         rows.append([label, f"{num(S.loc[g1, 'auprc'])}", gap(g1), f"{num(S.loc[g2, 'auprc'])}", gap(g2), auprc(io)])
     # TabPFN, the strongest records-only model, with the fine-tuned image score (RQ1 only).
-    rows += ["---", ["TabPFN, records only", auprc("TabPFN records-only"), "", "not run", "", ""]]
+    rows += ["---", ["TabPFN, records only", auprc("TabPFN records-only"), "", auprc("TabPFN no roadway"), "", ""]]
     for label, enc in (("ResNet-50", "ResNet-50"), ("DINOv3-SAT", "DINOv3-SAT")):
-        g = f"RQ1 gap: TabPFN + {enc} fine-tuned score vs TabPFN"
+        g1 = f"RQ1 gap: TabPFN + {enc} fine-tuned score vs TabPFN"
+        g2 = f"RQ2 gap: TabPFN no roadway + {enc} fine-tuned score vs TabPFN no roadway"
         rows.append([f"\\quad + {label}, fine-tuned score",
-                     num(S.loc[g, "auprc"]) if g in S.index else "pending", gap(g), "", "", ""])
+                     num(S.loc[g1, "auprc"]) if g1 in S.index else "pending", gap(g1),
+                     num(S.loc[g2, "auprc"]) if g2 in S.index else "pending", gap(g2), ""])
     write("rq1_rq2", ["Image input", "RQ1 AUPRC", "Gap vs records only", "RQ2 AUPRC", "Gap vs no roadway", "Image only"],
-          rows, "lccccc", "XGBoost rows: gap vs E1; TabPFN rows: gap vs TabPFN records only; paired, 95% CI over grid cells")
+          rows, "lccccc", "XGBoost rows: gaps vs E1 / no roadway; TabPFN rows: vs TabPFN records only / TabPFN no roadway; paired, 95% CI over grid cells")
 
 
 def rq3():

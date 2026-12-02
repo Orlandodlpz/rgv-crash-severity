@@ -17,7 +17,9 @@ number of training rows (2.5: 50,000; later versions store theirs in the
 checkpoint). With --max-train N the split_spatial train set (90,977 crashes) is
 subsampled to N rows, stratified by K+A, seed 476; the count is in the notes.
 
-Image score (RQ1 with TabPFN): --embeddings <name> adds the one-column cross-fitted
+RQ2 with TabPFN: --drop-groups roadway removes the roadway fields, as in train_gbdt.py.
+
+Image score (RQ1 and RQ2 with TabPFN): --embeddings <name> adds the one-column cross-fitted
 image score data/embeddings_<name>.parquet (crossfit.py, for example resnet50_ft_oof)
 as one numeric feature, joined by tile_key. Train tiles carry the score from the
 fold model that did not see them, so no label leaks in.
@@ -107,6 +109,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--name", help='e.g. "TabPFN records-only"')
     ap.add_argument("--no-location", action="store_true", help="remove is_urban, dist_trauma_km")
+    ap.add_argument("--drop-groups", nargs="*", default=[], help="feature groups to remove (RQ2: roadway)")
     ap.add_argument("--version", choices=["3.5", "2.5"], default="3.5")
     ap.add_argument("--embeddings", default=None, help="one-column image score, e.g. resnet50_ft_oof")
     ap.add_argument("--max-train", type=int, default=None, help="stratified subsample of train rows")
@@ -128,7 +131,7 @@ def main():
 
     df = pd.read_parquet(FEATURES)
     df["Crash ID"] = df["Crash ID"].astype(str)
-    X, cols, dropped = select_features(df, [], args.no_location)
+    X, cols, dropped = select_features(df, args.drop_groups, args.no_location)
     if args.embeddings:
         X = add_image_score(df, X, args.embeddings)
         cols = list(X.columns)

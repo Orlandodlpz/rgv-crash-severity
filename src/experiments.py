@@ -64,7 +64,10 @@ GROUPS = ["fixnorm", "frozen", "finetune", "combine", "fusion_ft", "rq3", "vinta
 TABPFN = {"version": "3.5", "max_train": None}
 TABPFN_RUNS = [("TabPFN records-only", []), ("TabPFN no location", ["--no-location"]),
                ("TabPFN + ResNet-50 fine-tuned score", ["--embeddings", "resnet50_ft_oof"]),
-               ("TabPFN + DINOv3-SAT fine-tuned score", ["--embeddings", "dinov3_sat_ft_oof"])]
+               ("TabPFN + DINOv3-SAT fine-tuned score", ["--embeddings", "dinov3_sat_ft_oof"]),
+               ("TabPFN no roadway", ["--drop-groups", "roadway"]),
+               ("TabPFN no roadway + ResNet-50 fine-tuned score", ["--drop-groups", "roadway", "--embeddings", "resnet50_ft_oof"]),
+               ("TabPFN no roadway + DINOv3-SAT fine-tuned score", ["--drop-groups", "roadway", "--embeddings", "dinov3_sat_ft_oof"])]
 NO_RECORDS = ["--drop-groups", "roadway", "area", "conditions", "crash", "--no-location"]
 
 
@@ -241,6 +244,11 @@ def steps():
         s.append(gap("tabpfn", f"RQ1 gap: TabPFN + {label} fine-tuned score vs TabPFN",
                      f"results/tabpfn/tabpfn_{enc}_fine_tuned_score/test_preds.csv",
                      "results/tabpfn/tabpfn_records_only/test_preds.csv"))
+        s.append(gap("tabpfn", f"RQ2 gap: TabPFN no roadway + {label} fine-tuned score vs TabPFN no roadway",
+                     f"results/tabpfn/tabpfn_no_roadway_{enc}_fine_tuned_score/test_preds.csv",
+                     "results/tabpfn/tabpfn_no_roadway/test_preds.csv"))
+    s.append(gap("tabpfn", "RQ2 gap: TabPFN vs TabPFN no roadway", "results/tabpfn/tabpfn_records_only/test_preds.csv",
+                 "results/tabpfn/tabpfn_no_roadway/test_preds.csv"))
 
     # analysis: subgroups (urban/rural, county) for the records, fusion and image-only models.
     from error_analysis import MODELS
