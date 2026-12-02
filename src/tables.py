@@ -98,8 +98,14 @@ def rq1_rq2():
              auprc("RQ2 no roadway fields (v2)"), "", ""], "---"]
     for label, g1, g2, io in variants:
         rows.append([label, f"{num(S.loc[g1, 'auprc'])}", gap(g1), f"{num(S.loc[g2, 'auprc'])}", gap(g2), auprc(io)])
-    write("rq1_rq2", ["Image input", "RQ1 AUPRC", "Gap vs E1", "RQ2 AUPRC", "Gap vs no roadway", "Image only"],
-          rows, "lccccc", "gaps are paired, 95% CI over grid cells")
+    # TabPFN, the strongest records-only model, with the fine-tuned image score (RQ1 only).
+    rows += ["---", ["TabPFN, records only", auprc("TabPFN records-only"), "", "not run", "", ""]]
+    for label, enc in (("ResNet-50", "ResNet-50"), ("DINOv3-SAT", "DINOv3-SAT")):
+        g = f"RQ1 gap: TabPFN + {enc} fine-tuned score vs TabPFN"
+        rows.append([f"\\quad + {label}, fine-tuned score",
+                     num(S.loc[g, "auprc"]) if g in S.index else "pending", gap(g), "", "", ""])
+    write("rq1_rq2", ["Image input", "RQ1 AUPRC", "Gap vs records only", "RQ2 AUPRC", "Gap vs no roadway", "Image only"],
+          rows, "lccccc", "XGBoost rows: gap vs E1; TabPFN rows: gap vs TabPFN records only; paired, 95% CI over grid cells")
 
 
 def rq3():

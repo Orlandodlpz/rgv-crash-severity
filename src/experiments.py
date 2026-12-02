@@ -62,7 +62,9 @@ N_FOLDS = 5
 GROUPS = ["fixnorm", "frozen", "finetune", "combine", "fusion_ft", "rq3", "vintage", "tabpfn", "analysis"]
 # TabPFN settings, fixed after reading the model's pre-training row limit (train_tabpfn.py).
 TABPFN = {"version": "3.5", "max_train": None}
-TABPFN_RUNS = [("TabPFN records-only", []), ("TabPFN no location", ["--no-location"])]
+TABPFN_RUNS = [("TabPFN records-only", []), ("TabPFN no location", ["--no-location"]),
+               ("TabPFN + ResNet-50 fine-tuned score", ["--embeddings", "resnet50_ft_oof"]),
+               ("TabPFN + DINOv3-SAT fine-tuned score", ["--embeddings", "dinov3_sat_ft_oof"])]
 NO_RECORDS = ["--drop-groups", "roadway", "area", "conditions", "crash", "--no-location"]
 
 
@@ -221,18 +223,24 @@ def steps():
         extra = ["--version", TABPFN["version"]] + (["--max-train", str(TABPFN["max_train"])] if TABPFN["max_train"] else [])
         s.append(Step(f"tabpfn {run}", "tabpfn", ["sbatch", "-J", f"tabpfn_{run}", "slurm/tabpfn.sbatch",
                                                  "--name", f"'{name}'", *flags, *extra],
-                      ["data/features.parquet"], "cluster", "tabpfn", run))
+                      ["data/features.parquet"] + [f"data/embeddings_{f}.parquet" for f in flags if f.endswith("_oof")],
+                      "cluster", "tabpfn", run))
         cfg = REPO_ROOT / "results" / "tabpfn" / run / "config.json"
         notes = ""
         if cfg.exists():
             c = json.loads(cfg.read_text())
-            notes = (f"TabPFN {c['version']} records-only; features={c['features']}; "
+            image = f"records + image score ({c['embeddings']})" if c.get("embeddings") else "records-only"
+            notes = (f"TabPFN {c['version']} {image}; features={c['features']}; "
                      f"dropped={'+'.join(c['dropped']) or 'none'}; budget=none (in-context, no tuning); "
                      f"train rows {c['train_rows']:,} of {c['train_rows_available']:,}; val_auprc={c['val_auprc']:.4f}")
         st = score("tabpfn", name, f"results/tabpfn/{run}/test_preds.csv", notes)
         st.needs.append(f"results/tabpfn/{run}/DONE")
         s.append(st)
     s.append(gap("tabpfn", "Records gap: TabPFN vs E1 XGBoost", "results/tabpfn/tabpfn_records_only/test_preds.csv", E1))
+    for enc, label in (("resnet_50", "ResNet-50"), ("dinov3_sat", "DINOv3-SAT")):
+        s.append(gap("tabpfn", f"RQ1 gap: TabPFN + {label} fine-tuned score vs TabPFN",
+                     f"results/tabpfn/tabpfn_{enc}_fine_tuned_score/test_preds.csv",
+                     "results/tabpfn/tabpfn_records_only/test_preds.csv"))
 
     # analysis: subgroups (urban/rural, county) for the records, fusion and image-only models.
     from error_analysis import MODELS
