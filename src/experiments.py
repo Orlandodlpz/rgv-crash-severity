@@ -15,6 +15,8 @@ Groups, in order:
     fusion_ft  image-only and XGBoost fusion with the frozen vs fine-tuned one-column scores
     rq3        the same models on split_random, with paired gaps on the random split
     vintage    image-only AUPRC within each NAIP year
+    tabpfn     cluster: records-only TabPFN with and without location controls, then scored here
+    analysis   error analysis: AUPRC and image gaps by urban/rural and county
 
 A step is done when its output exists: a row with its name in results/scores.csv
 (models and gaps), its file in results/scores_by_vintage.csv, a DONE file
@@ -28,6 +30,7 @@ checkpoints. The learning rate for the seed and fold runs is the sweep run with
 the best val AUPRC, picked automatically once the whole sweep is DONE.
 """
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -56,6 +59,10 @@ SWEEP = {"resnet50": {"lrs": (3e-5, 1e-4, 3e-4), "extra": []},
          "dinov3_sat": {"lrs": (1e-5, 3e-5), "extra": ["--train-blocks", "4"]}}
 SEEDS = (1, 2)
 N_FOLDS = 5
+GROUPS = ["fixnorm", "frozen", "finetune", "combine", "fusion_ft", "rq3", "vintage", "tabpfn", "analysis"]
+# TabPFN settings, fixed after reading the model's pre-training row limit (train_tabpfn.py).
+TABPFN = {"version": "3.5", "max_train": None}
+TABPFN_RUNS = [("TabPFN records-only", []), ("TabPFN no location", ["--no-location"])]
 NO_RECORDS = ["--drop-groups", "roadway", "area", "conditions", "crash", "--no-location"]
 
 
@@ -208,6 +215,29 @@ def steps():
     for p in vint:
         s.append(Step(f"by vintage {p}", "vintage", [PY, "src/score_by_vintage.py", p], [p],
                       done_kind="vintage", done_path=p))
+    # tabpfn: cluster runs (predictions only), then scored here through evaluate.py.
+    for name, flags in TABPFN_RUNS:
+        run = slug(name)
+        extra = ["--version", TABPFN["version"]] + (["--max-train", str(TABPFN["max_train"])] if TABPFN["max_train"] else [])
+        s.append(Step(f"tabpfn {run}", "tabpfn", ["sbatch", "-J", f"tabpfn_{run}", "slurm/tabpfn.sbatch",
+                                                 "--name", f"'{name}'", *flags, *extra],
+                      ["data/features.parquet"], "cluster", "tabpfn", run))
+        cfg = REPO_ROOT / "results" / "tabpfn" / run / "config.json"
+        notes = ""
+        if cfg.exists():
+            c = json.loads(cfg.read_text())
+            notes = (f"TabPFN {c['version']} records-only; features={c['features']}; "
+                     f"dropped={'+'.join(c['dropped']) or 'none'}; budget=none (in-context, no tuning); "
+                     f"train rows {c['train_rows']:,} of {c['train_rows_available']:,}; val_auprc={c['val_auprc']:.4f}")
+        st = score("tabpfn", name, f"results/tabpfn/{run}/test_preds.csv", notes)
+        st.needs.append(f"results/tabpfn/{run}/DONE")
+        s.append(st)
+
+    # analysis: subgroups (urban/rural, county) for the records, fusion and image-only models.
+    from error_analysis import MODELS
+    s.append(Step("error analysis by urban/rural and county", "analysis", [PY, "src/error_analysis.py"],
+                  sorted({m[2] for m in MODELS} | {m[3] for m in MODELS if m[3]}), done_kind="file",
+                  done_path="results/error_analysis/subgroups.csv"))
     names = [x.name for x in s]
     dup = {n for n in names if names.count(n) > 1}
     if dup:
@@ -217,7 +247,7 @@ def steps():
 
 def cluster_state():
     """(finished run names, queued or running job names) on the cluster, or (None, None) if unreachable."""
-    cmd = (f"cd {CLUSTER_DIR} && ls -d results/finetune/*/DONE 2>/dev/null; echo ===; "
+    cmd = (f"cd {CLUSTER_DIR} && ls -d results/finetune/*/DONE results/tabpfn/*/DONE 2>/dev/null; echo ===; "
            "squeue -h -u $USER -o %j")
     try:
         out = subprocess.run(["ssh", "-o", "ConnectTimeout=10", CLUSTER, cmd], capture_output=True,
@@ -225,7 +255,7 @@ def cluster_state():
     except (subprocess.SubprocessError, OSError):
         return None, None
     done, queued = out.split("===")
-    return ({line.split("/")[2] for line in done.split()}, set(queued.split()))
+    return ({"/".join(line.split("/")[1:3]) for line in done.split()}, set(queued.split()))
 
 
 def state(step, ctx):
@@ -239,9 +269,16 @@ def state(step, ctx):
     if step.done_kind == "finetune":
         if (FT / step.done_path / "DONE").exists():
             return "done", ""
-        if ctx["remote_done"] is not None and step.done_path in ctx["remote_done"]:
+        if ctx["remote_done"] is not None and f"finetune/{step.done_path}" in ctx["remote_done"]:
             return "done on cluster", "run sync"
         if ctx["queued"] is not None and step.done_path in ctx["queued"]:
+            return "queued/running", ""
+    if step.done_kind == "tabpfn":
+        if (REPO_ROOT / "results" / "tabpfn" / step.done_path / "DONE").exists():
+            return "done", ""
+        if ctx["remote_done"] is not None and f"tabpfn/{step.done_path}" in ctx["remote_done"]:
+            return "done on cluster", "run sync"
+        if ctx["queued"] is not None and f"tabpfn_{step.done_path}" in ctx["queued"]:
             return "queued/running", ""
     if step.done_kind == "never":
         return "waiting", step.note
@@ -262,7 +299,7 @@ def status(args):
     ctx = context(not args.no_cluster)
     if ctx["remote_done"] is None and not args.no_cluster:
         print("(cluster not reachable: cluster steps show local state only)\n")
-    order = ["fixnorm", "frozen", "finetune", "combine", "fusion_ft", "rq3", "vintage"]
+    order = GROUPS
     group = None
     for st in sorted(steps(), key=lambda st: order.index(st.group)):  # stable: keeps order within a group
         if args.group and st.group != args.group:
@@ -322,7 +359,8 @@ def sync(args):
         sys.exit("cluster not reachable")
     subprocess.run(["rsync", "-a", "--exclude", "*.pt", "--exclude", "*.tmp", "--exclude", "embeddings.parquet",
                     f"{CLUSTER}:{CLUSTER_DIR}/results/finetune/", str(FT) + "/"], check=True)
-    print(f"synced results/finetune ({len(remote_done)} finished runs on the cluster)")
+    subprocess.run(["rsync", "-a", f"{CLUSTER}:{CLUSTER_DIR}/results/tabpfn", str(REPO_ROOT / "results") + "/"])
+    print(f"synced results/finetune and results/tabpfn ({len(remote_done)} finished runs on the cluster)")
     if any(j.startswith("embed") for j in queued):
         print("an embedding job is still queued or running; not copying embeddings yet")
         return
@@ -354,7 +392,7 @@ def main():
     p.add_argument("group", nargs="?")
     p.add_argument("--no-cluster", action="store_true", help="skip the ssh check")
     p = sub.add_parser("run")
-    p.add_argument("group", choices=["fixnorm", "frozen", "finetune", "combine", "fusion_ft", "rq3", "vintage"])
+    p.add_argument("group", choices=GROUPS)
     p.add_argument("--dry-run", action="store_true")
     sub.add_parser("sync")
     args = ap.parse_args()
