@@ -1,7 +1,7 @@
 """Paper tables as LaTeX fragments, read straight from results/ so no number is typed by hand.
 
 Usage (from the repo root):
-    python src/tables.py        # -> docs/paper/tables/*.tex, and a plain-text preview on screen
+    python src/tables.py        # -> docs/report/tables/*.tex, and a plain-text preview on screen
 
 In the paper: \\input{tables/records_only.tex} inside a table environment.
 Plain tabular with \\hline, so the course template needs no extra package.
@@ -21,7 +21,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tile_dataset import REPO_ROOT  # noqa: E402
 
-OUT = REPO_ROOT / "docs" / "paper" / "tables"
+OUT = REPO_ROOT / "docs" / "report" / "tables"
 S = pd.read_csv(REPO_ROOT / "results" / "scores.csv").drop_duplicates("name", keep="last").set_index("name")
 
 

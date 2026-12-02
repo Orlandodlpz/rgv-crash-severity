@@ -1,4 +1,4 @@
-"""Paper figures (Dec 1). Writes to docs/paper/figures/: PDF (for LaTeX) and PNG (preview) for
+"""Report figures (Dec 1). Writes to docs/report/figures/: PDF (for LaTeX) and PNG (preview) for
 charts and diagrams, JPEG for the figures made of aerial photos.
 
 Usage (from the repo root, on the Mac):
@@ -35,7 +35,7 @@ from matplotlib.lines import Line2D  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tile_dataset import CRASHES, REPO_ROOT, TILES_DIR  # noqa: E402
 
-OUT = REPO_ROOT / "docs" / "paper" / "figures"
+OUT = REPO_ROOT / "docs" / "report" / "figures"
 INK, INK2, MUTED, GRID = "#0b0b0b", "#52514e", "#8a8984", "#e4e3df"
 BLUE, ORANGE, TRAIN = "#2a78d6", "#eb6834", "#cfcdc7"
 SPLIT_COLORS = {"train": TRAIN, "val": BLUE, "test": ORANGE}

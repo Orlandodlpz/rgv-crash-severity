@@ -73,7 +73,7 @@ Each phase ends with a gate. The gate must pass before the next phase begins. Co
 - **Goal:** complete results and a draft poster.
 - **Steps:** A: RQ3 random vs spatial split. B: error analysis by urban/rural and county. Both: poster draft.
 - **Gate:** both teammates have reviewed the draft; every number on it traces to a file in `results/`.
-- **Status (Dec 1):** RQ3 done for E1, no roadway and the three encoders (fusion and image-only) on `split_random`: E1 0.075 vs 0.090 spatial (within noise), images add nothing on either split. Error analysis done Dec 1: no subgroup (urban, rural, county) where images help; the image signal is mostly urban vs rural. Figures and tables for the paper done; TabPFN waits on its license. The deliverable is a final report due Dec 10 (`docs/PAPER_PLAN.md`).
+- **Status (Dec 1):** RQ3 done for E1, no roadway and the three encoders (fusion and image-only) on `split_random`: E1 0.075 vs 0.090 spatial (within noise), images add nothing on either split. Error analysis done Dec 1: no subgroup (urban, rural, county) where images help; the image signal is mostly urban vs rural. Figures and tables for the final report done (`docs/report/`); TabPFN done (best records-only model, 0.114). The deliverable is a final report due Dec 10.
 
 ### Buffer (Nov 23 to 29) and Final (Nov 30 to Dec 3)
 - No new experiments during Thanksgiving week. Final figures, proofread, print.
