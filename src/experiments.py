@@ -232,6 +232,7 @@ def steps():
         st = score("tabpfn", name, f"results/tabpfn/{run}/test_preds.csv", notes)
         st.needs.append(f"results/tabpfn/{run}/DONE")
         s.append(st)
+    s.append(gap("tabpfn", "Records gap: TabPFN vs E1 XGBoost", "results/tabpfn/tabpfn_records_only/test_preds.csv", E1))
 
     # analysis: subgroups (urban/rural, county) for the records, fusion and image-only models.
     from error_analysis import MODELS

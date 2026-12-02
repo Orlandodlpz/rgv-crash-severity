@@ -14,11 +14,11 @@
 - **Included:** RQ1, RQ2, RQ3, frozen and fine-tuned image models, TabPFN (state-of-the-art tabular baseline), error analysis by urban/rural and county, Grad-CAM, study area map, example tiles, pipeline diagram.
 - **Dropped: end-to-end fusion.** Fusion with a fine-tuned, cross-fitted image score already tests a trained image model in fusion, and it found no gain. Say so in Methods or Discussion.
 - **Not included:** BetaRisk reimplementation and MTSL-RoadRisk (data access pending since Oct 20). Mention both as future work.
-- **Elena is not available**, so Orlando writes the report. Who drafts the prose is still open (see Open items).
+- **Elena is not available**, so Orlando writes the report. **Orlando writes all the prose himself (decided Dec 1).** Claude's part: outline and key findings per section, generated tables and figures, grammar fixes only, and a check of every number in the text against `results/`.
 
 ## Headline (what the paper says)
 
-Across three encoders, frozen or fine-tuned, as 64 PCA dimensions or as one cross-fitted score, aerial imagery does not improve K+A prediction beyond the TxDOT crash report at unseen locations (RQ1), and it does not recover the predictive value of the roadway fields (RQ2). Images alone carry a real but weak signal (AUPRC 0.033 to 0.036 vs a 0.021 base rate, holding within each NAIP year). Grad-CAM and the error analysis show why: the image model mainly separates rural, undeveloped roadsides from dense urban blocks, which the report already encodes (`is_urban`, road class). Its lift drops from 1.7x overall to 1.4x within urban and 1.2x within rural crashes, and no subgroup shows an image gain. A random split does not overstate the result here (RQ3).
+Across three encoders, frozen or fine-tuned, as 64 PCA dimensions or as one cross-fitted score, aerial imagery does not improve K+A prediction beyond the TxDOT crash report at unseen locations (RQ1), and it does not recover the predictive value of the roadway fields (RQ2). TabPFN 3.5 is the strongest records-only model (0.114 vs 0.090 to 0.093). Images alone carry a real but weak signal (AUPRC 0.033 to 0.036 vs a 0.021 base rate, holding within each NAIP year). Grad-CAM and the error analysis show why: the image model mainly separates rural, undeveloped roadsides from dense urban blocks, which the report already encodes (`is_urban`, road class). Its lift drops from 1.7x overall to 1.4x within urban and 1.2x within rural crashes, and no subgroup shows an image gain. A random split does not overstate the result here (RQ3).
 
 ## Outline and page budget (about 5 to 6 pages with figures)
 
@@ -66,8 +66,8 @@ Across three encoders, frozen or fine-tuned, as 64 PCA dimensions or as one cros
 
 | Date | Work |
 |---|---|
-| Dec 1 (Tue) | Done: error analysis, five figures, Grad-CAM, tables 1 to 4 (TabPFN rows pending). TabPFN waiting on the license token |
-| Dec 2 (Wed) | TabPFN runs; `src/tables.py`; template into `docs/paper/`; skeleton with figures and tables in place |
+| Dec 1 (Tue) | Done: error analysis, five figures, Grad-CAM, TabPFN, tables 1 to 4 |
+| Dec 2 (Wed) | Template into `docs/paper/`; skeleton with figures and tables in place; decide on TabPFN + image |
 | Dec 3 to 5 | Draft Data, Methods, Results (they follow from the tables), then Introduction, Related work, Discussion |
 | Dec 6 to 7 | Full draft; check every number against its table; page count |
 | Dec 8 | Read-through, references, captions |
@@ -76,7 +76,6 @@ Across three encoders, frozen or fine-tuned, as 64 PCA dimensions or as one cros
 
 ## Open items
 
-- **Who drafts the prose.** Options: Orlando writes and I fix grammar only; or I draft and Orlando edits. To decide before Dec 3.
 - **Template files** into `docs/paper/`.
-- **TabPFN license token** on the cluster.
+- **TabPFN + image score:** TabPFN (0.114) beats E1 (+0.024 [+0.008, +0.041] on test), so the paper's "images add nothing" rests on XGBoost fusion. One TabPFN run with the fine-tuned image score as an extra column (about 4 min on the cluster, needs the university network) would show whether that holds for the strongest records model. Recommended before Results is written.
 - **Elena:** bug note and `embeddings_dinov3_sat.parquet` when she is back; whether she wants a section.

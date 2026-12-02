@@ -17,5 +17,9 @@ source .venv/bin/activate
 echo "== job $SLURM_JOB_ID ($SLURM_JOB_NAME) on $(hostname), partition $SLURM_JOB_PARTITION, $(date)"
 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
 export HF_HUB_OFFLINE=1
+# TabPFN goes online only when its model file is missing (download plus license check).
+# The weights are cached on the login node first, so a job never needs the network;
+# this makes a job fail at once instead of waiting on a browser login if they are not.
+export TABPFN_NO_BROWSER=1
 export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK MKL_NUM_THREADS=$SLURM_CPUS_PER_TASK
 python -u src/train_tabpfn.py "$@"
