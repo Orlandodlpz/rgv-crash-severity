@@ -37,7 +37,7 @@ Deep Learning class research project (CSCI 6379, UTRGV, Fall 2026, Dr. Kim). Tea
   - Job scripts: `slurm/finetune.sbatch` and `slurm/embed.sbatch`; arguments after the script name go to the Python script. Logs in `~/rgv/logs/`.
 - **Software stack:** Python 3.13 in a venv. `requirements.txt` (CPU: pandas 3, numpy 2, geopandas, PyTorch, XGBoost, LightGBM, CatBoost, scikit-learn, tifffile) and `requirements-gpu.txt` (transformers for DINOv3, satlaspretrain-models, tabpfn), pinned to major version. Verified together on Oct 19, 2026.
 - **TIFF reader: tifffile plus imagecodecs, not rasterio.** We only need pixel arrays (location is in `tile_key`), and rasterio bundles its own GDAL next to the one pyogrio bundles, a known source of crashes when both load in one process. imagecodecs is required because the tiles are LZW compressed.
-- **Repo:** shared GitHub repo. Layout: `docs/`, `src/`, `notebooks/`, `results/`, `data/` (gitignored, tiles in `data/naip_tiles/`). Raw data is shared outside git (two CRIS files are over 20 MB, and the full tile set is several GB). `data/README.md` lists every file with row counts and sha256.
+- **Repo:** shared GitHub repo. Layout: `docs/` (including `docs/paper/` for the report's figures and tables), `src/`, `slurm/`, `results/`, `data/` (gitignored, tiles in `data/naip_tiles/`). Raw data is shared outside git (two CRIS files are over 20 MB, and the full tile set is several GB). `data/README.md` lists every file with row counts and sha256.
 
 ### Data facts (verified)
 

@@ -12,7 +12,6 @@ docs/        project docs: CLAUDE.md, BRIEFING.md, WORK_SPLIT.md, WEEK1_TASKS.md
 src/         scripts: data, features, evaluate.py, models, embed.py, finetune.py,
              and experiments.py (the list of every experiment and its status)
 slurm/       job scripts for the UTRGV cradle cluster (fine-tuning, embeddings)
-notebooks/   exploration only; anything results depend on goes in src/
 results/     model outputs; only small CSV and markdown summaries are committed
 data/        all data, gitignored, shared outside git (see data/README.md)
 ```
