@@ -17,6 +17,11 @@ number of training rows (2.5: 50,000; later versions store theirs in the
 checkpoint). With --max-train N the split_spatial train set (90,977 crashes) is
 subsampled to N rows, stratified by K+A, seed 476; the count is in the notes.
 
+Image score (RQ1 with TabPFN): --embeddings <name> adds the one-column cross-fitted
+image score data/embeddings_<name>.parquet (crossfit.py, for example resnet50_ft_oof)
+as one numeric feature, joined by tile_key. Train tiles carry the score from the
+fold model that did not see them, so no label leaks in.
+
 Writes results/tabpfn/<run-slug>/: val_preds.csv, test_preds.csv (Crash ID, score),
 config.json, DONE. Scoring into results/scores.csv happens on the Mac with
 evaluate.py (experiments.py), like every other model.
@@ -68,6 +73,24 @@ def encode(X):
     return X.to_numpy(np.float32), cat_idx
 
 
+def add_image_score(df, X, name):
+    """Append the one-column image score (emb_0 of data/embeddings_<name>.parquet) by tile_key."""
+    path = REPO_ROOT / "data" / f"embeddings_{name}.parquet"
+    if not path.exists():
+        sys.exit(f"{path} not found")
+    emb = pd.read_parquet(path)
+    if [c for c in emb.columns if c.startswith("emb_")] != ["emb_0"]:
+        sys.exit(f"{path} is not a one-column score (expected only emb_0)")
+    pos = pd.Index(emb.tile_key.astype(str)).get_indexer(df["tile_key"].astype(str))
+    if (pos < 0).any():
+        sys.exit(f"{path}: {(pos < 0).sum():,} crashes have no score for their tile")
+    X = X.copy()
+    X["img_score"] = emb.emb_0.to_numpy(np.float32)[pos]
+    if not np.isfinite(X["img_score"]).all():
+        sys.exit(f"{path}: non-finite scores")
+    return X
+
+
 def stratified_subsample(y, n, seed=SEED):
     rng = np.random.default_rng(seed)
     pos, neg = np.flatnonzero(y == 1), np.flatnonzero(y == 0)
@@ -85,6 +108,7 @@ def main():
     ap.add_argument("--name", help='e.g. "TabPFN records-only"')
     ap.add_argument("--no-location", action="store_true", help="remove is_urban, dist_trauma_km")
     ap.add_argument("--version", choices=["3.5", "2.5"], default="3.5")
+    ap.add_argument("--embeddings", default=None, help="one-column image score, e.g. resnet50_ft_oof")
     ap.add_argument("--max-train", type=int, default=None, help="stratified subsample of train rows")
     ap.add_argument("--ignore-limits", action="store_true", help="allow more rows than pre-training")
     ap.add_argument("--n-estimators", type=int, default=None, help="default: the package's")
@@ -105,6 +129,9 @@ def main():
     df = pd.read_parquet(FEATURES)
     df["Crash ID"] = df["Crash ID"].astype(str)
     X, cols, dropped = select_features(df, [], args.no_location)
+    if args.embeddings:
+        X = add_image_score(df, X, args.embeddings)
+        cols = list(X.columns)
     X, cat_idx = encode(X)
     y = df["y_ka"].to_numpy().astype(int)
     split = df["split_spatial"].to_numpy()
@@ -117,7 +144,7 @@ def main():
         tr = tr[stratified_subsample(y[tr], args.max_train)]
     print(f"{args.name}: TabPFN {args.version}, {len(cols)} features ({len(cat_idx)} categorical), "
           f"train {len(tr):,} of {n_all_train:,} (K+A {y[tr].sum()}), val {len(va):,}, test {len(te):,}; "
-          f"dropped {dropped or 'none'}", flush=True)
+          f"dropped {dropped or 'none'}; image {args.embeddings or 'none'}", flush=True)
 
     slug = re.sub(r"[^a-z0-9]+", "_", args.name.lower()).strip("_") + ("_limit" if args.limit else "")
     out = OUT_ROOT / slug
@@ -139,7 +166,7 @@ def main():
         pd.DataFrame({"Crash ID": df["Crash ID"].to_numpy()[ix], "score": preds[name]}) \
             .to_csv(out / f"{name}_preds.csv", index=False)
     cfg = {"name": args.name, "version": args.version, "features": len(cols), "categorical": len(cat_idx),
-           "dropped": dropped, "train_rows": int(len(tr)), "train_rows_available": int(n_all_train),
+           "dropped": dropped, "embeddings": args.embeddings, "train_rows": int(len(tr)), "train_rows_available": int(n_all_train),
            "max_train": args.max_train, "ignore_limits": args.ignore_limits, "n_estimators": args.n_estimators,
            "limit": args.limit, "fit_seconds": round(fit_s), "total_seconds": round(time.time() - t0),
            "val_auprc": float(average_precision_score(y[va], preds["val"])), "seed": SEED,
