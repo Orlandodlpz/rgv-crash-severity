@@ -88,8 +88,8 @@ def study_area():
     ax.set_aspect(1 / np.cos(lat0))
     ax.set_xlim(counties.total_bounds[0] - 0.05, counties.total_bounds[2] + 0.05)
     ax.set_ylim(counties.total_bounds[1] - 0.05, counties.total_bounds[3] + 0.05)
-    ax.set_xlabel("Longitude")
-    ax.set_ylabel("Latitude")
+    ax.set_xlabel("Longitude (degrees)")
+    ax.set_ylabel("Latitude (degrees)")
     n = cells.split.value_counts()
     handles = [Patch(fc=SPLIT_COLORS[s], ec="none", label=f"{s} cells ({n[s]:,})") for s in ("train", "val", "test")]
     handles += [Line2D([], [], color=INK2, lw=0.5, ls=(0, (2, 1.5)), label="Census 2020 urban area"),
@@ -143,11 +143,11 @@ def pipeline():
         ax.annotate("", (x1, y1), (x0, y0), arrowprops=dict(arrowstyle="-|>", color=INK2, lw=0.8,
                                                             shrinkA=0, shrinkB=0))
 
-    box(0, 22, 21, 16, "CRIS crash records", "130,704 crashes\n2019 to 2023, 2.12% K+A\n34 report features\n+ location controls")
+    box(0, 22, 21, 16, "CRIS crash records", "130,704 crashes\n2019 to 2023, 2.12% K+A\n32 report features\n+ 2 location controls")
     box(0, 1, 21, 16, "NAIP tiles", "74,294 tiles\n224 x 224 px, 0.6 m\n2020 and 2022 imagery\nper-year normalization")
     box(27, 1, 22, 16, "Image encoders", "frozen: ResNet-50,\nDINOv3-SAT, Satlas\nfine-tuned on K+A:\nResNet-50, DINOv3-SAT")
     box(55, 1, 21, 16, "Image features", "64 PCA dims of the\nembedding, or one\ncross-fitted K+A score\n(5 folds by grid cell)")
-    box(55, 22, 21, 16, "XGBoost", "records only,\nrecords + image,\nor image only\n30-trial budget each")
+    box(55, 22, 21, 16, "XGBoost or TabPFN", "records only, records\n+ image, or image only\nXGBoost: 30 trials\nTabPFN: no tuning")
     box(82, 11.5, 21, 16, "Spatial evaluation", "2 km cells, 70/15/15\n19,983 test crashes\nK+A AUPRC, 95% CI\nby cell bootstrap", strong=True)
     arrow(21.8, 30, 54.2, 30)
     arrow(21.8, 9, 26.2, 9)
@@ -158,43 +158,48 @@ def pipeline():
 
 
 def gaps():
-    s = pd.read_csv(REPO_ROOT / "results" / "scores.csv").drop_duplicates("name", keep="last").set_index("name")
-    rows = [  # (label, RQ1 gap row, RQ2 gap row)
-        ("ResNet-50, 64 PCA dims", "RQ1 gap: ResNet-50 fixed norm vs E1", "RQ2 gap: ResNet-50 fixed norm vs no roadway"),
-        ("DINOv3-SAT, 64 PCA dims", "RQ1 gap: DINOv3-SAT fixed norm vs E1", "RQ2 gap: DINOv3-SAT fixed norm vs no roadway"),
-        ("Satlas, 64 PCA dims", "gap: rq1_xgboost_satlas vs E1", "gap: rq2_no_roadway_satlas vs no-roadway"),
-        ("ResNet-50, frozen score", "RQ1 gap: ResNet-50 frozen score vs E1", "RQ2 gap: ResNet-50 frozen score vs no roadway"),
-        ("ResNet-50, fine-tuned score", "RQ1 gap: ResNet-50 fine-tuned score vs E1",
-         "RQ2 gap: ResNet-50 fine-tuned score vs no roadway"),
-        ("DINOv3-SAT, frozen score", "RQ1 gap: DINOv3-SAT frozen score vs E1", "RQ2 gap: DINOv3-SAT frozen score vs no roadway"),
-        ("DINOv3-SAT, fine-tuned score", "RQ1 gap: DINOv3-SAT fine-tuned score vs E1",
-         "RQ2 gap: DINOv3-SAT fine-tuned score vs no roadway"),
-    ]
-    missing = [n for r in rows for n in r[1:] if n not in s.index]
+    """Paired AUPRC gap from adding each image variant, mean of 3 seeds with the 95% cell-bootstrap CI
+    of the seed mean (results/seeds/gaps.csv, from seed_summary.py)."""
+    g = pd.read_csv(REPO_ROOT / "results" / "seeds" / "gaps.csv").set_index("gap")
+    m = pd.read_csv(REPO_ROOT / "results" / "seeds" / "models.csv").set_index("model")
+    rows = [("XGBoost + ResNet-50, 64 PCA", "ResNet-50 64 PCA"), ("XGBoost + DINOv3-SAT, 64 PCA", "DINOv3-SAT 64 PCA"),
+            ("XGBoost + Satlas, 64 PCA", "Satlas 64 PCA"),
+            ("XGBoost + ResNet-50, frozen score", "ResNet-50 frozen score"),
+            ("XGBoost + ResNet-50, fine-tuned score", "ResNet-50 fine-tuned score"),
+            ("XGBoost + DINOv3-SAT, frozen score", "DINOv3-SAT frozen score"),
+            ("XGBoost + DINOv3-SAT, fine-tuned score", "DINOv3-SAT fine-tuned score"),
+            ("TabPFN + ResNet-50, fine-tuned score", "TabPFN: ResNet-50 fine-tuned score"),
+            ("TabPFN + DINOv3-SAT, fine-tuned score", "TabPFN: DINOv3-SAT fine-tuned score")]
+    # gaps.csv names: "RQ1: <variant>" for XGBoost, "RQ1 TabPFN: <variant>" for TabPFN
+    keys = [[f"RQ{k} {r[1]}" if r[1].startswith("TabPFN") else f"RQ{k}: {r[1]}" for r in rows] for k in (1, 2)]
+    missing = [k for ks in keys for k in ks if k not in g.index]
     if missing:
-        sys.exit(f"scores.csv has no rows {missing}")
-    fig, axes = plt.subplots(1, 2, figsize=(7, 2.7), sharey=True, sharex=True)
-    y = np.arange(len(rows))[::-1]
-    titles = [f"RQ1: full crash report + image\nvs records only (E1, AUPRC {s.loc[rows[0][1], 'compare_auprc']:.3f})",
-              f"RQ2: report without roadway fields + image\nvs without roadway (AUPRC {s.loc[rows[0][2], 'compare_auprc']:.3f})"]
+        sys.exit(f"results/seeds/gaps.csv has no rows {missing}")
+    fig, axes = plt.subplots(1, 2, figsize=(7, 3.1), sharey=True, sharex=True)
+    y = np.r_[np.arange(9, 2, -1), 1, 0].astype(float)
+    ref = lambda name: m.loc[name, "auprc_mean"]  # noqa: E731
+    titles = [f"RQ1: full crash report + image\nvs without image (XGBoost {ref('E1 XGBoost records-only + trauma distance'):.3f}, "
+              f"TabPFN {ref('TabPFN records-only'):.3f})",
+              f"RQ2: report without roadway fields + image\nvs without image (XGBoost {ref('RQ2 no roadway fields (v2)'):.3f}, "
+              f"TabPFN {ref('TabPFN no roadway'):.3f})"]
     for k, ax in enumerate(axes):
-        d = s.loc[[r[k + 1] for r in rows]]
+        d = g.loc[keys[k]]
         ax.axvline(0, color=MUTED, lw=0.8, zorder=0)
-        ax.hlines(y, d.delta_auprc_lo, d.delta_auprc_hi, color=BLUE, lw=2, zorder=1)
-        ax.scatter(d.delta_auprc, y, s=28, color=BLUE, edgecolor="white", linewidth=1.5, zorder=2)
+        ax.hlines(y, d.gap_lo, d.gap_hi, color=BLUE, lw=2, zorder=1)
+        ax.scatter(d.gap_mean, y, s=28, color=BLUE, edgecolor="white", linewidth=1.5, zorder=2)
         ax.set_title(titles[k], fontsize=7.5, color=INK, loc="left")
-        ax.set_xlabel("AUPRC gap (with image minus without), 95% CI")
+        ax.set_xlabel("AUPRC gap, with minus without image\n(mean of 3 seeds, 95% CI over grid cells)")
         ax.grid(axis="x", color=GRID, lw=0.5)
         ax.set_axisbelow(True)
         ax.spines["left"].set_visible(False)
         ax.tick_params(axis="y", length=0)
-        ax.axhline(3.5, color=GRID, lw=0.8)
+        for h in (6.5, 2):
+            ax.axhline(h, color=GRID, lw=0.8)
         ax.set_xticks([-0.02, -0.01, 0, 0.01])
         ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:+.2f}" if v else "0"))
-    axes[0].set_xlim(-0.026, 0.013)
+    axes[0].set_xlim(-0.026, 0.014)
     axes[0].set_yticks(y, [r[0] for r in rows])
     save(fig, "gaps")
-
 
 FIGS = {"study_area": study_area, "example_tiles": example_tiles, "pipeline": pipeline, "gaps": gaps}
 

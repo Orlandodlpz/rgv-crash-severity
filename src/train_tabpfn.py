@@ -52,11 +52,11 @@ OUT_ROOT = REPO_ROOT / "results" / "tabpfn"
 SEED = 476
 
 
-def make_model(version, ignore_limits, n_estimators, cat_idx=None):
+def make_model(version, ignore_limits, n_estimators, cat_idx=None, seed=SEED):
     import torch
     from tabpfn import TabPFNClassifier
     from tabpfn.constants import ModelVersion
-    kw = dict(device="cuda" if torch.cuda.is_available() else "cpu", random_state=SEED,
+    kw = dict(device="cuda" if torch.cuda.is_available() else "cpu", random_state=seed,
               ignore_pretraining_limits=ignore_limits, categorical_features_indices=cat_idx)
     if n_estimators:
         kw["n_estimators"] = n_estimators
@@ -118,6 +118,7 @@ def main():
     ap.add_argument("--batch", type=int, default=10_000, help="prediction batch size")
     ap.add_argument("--limit", type=int, default=None, help="smoke test: N train and N val/test rows")
     ap.add_argument("--download-only", action="store_true", help="download the weights (login node)")
+    ap.add_argument("--seed", type=int, default=SEED, help="TabPFN random_state (default 476)")
     args = ap.parse_args()
 
     if args.download_only:
@@ -157,7 +158,7 @@ def main():
     out.mkdir(parents=True, exist_ok=True)
 
     t0 = time.time()
-    model = make_model(args.version, args.ignore_limits, args.n_estimators, cat_idx)
+    model = make_model(args.version, args.ignore_limits, args.n_estimators, cat_idx, args.seed)
     model.fit(X[tr], y[tr])
     fit_s = time.time() - t0
     preds = {}
@@ -172,7 +173,7 @@ def main():
            "dropped": dropped, "embeddings": args.embeddings, "train_rows": int(len(tr)), "train_rows_available": int(n_all_train),
            "max_train": args.max_train, "ignore_limits": args.ignore_limits, "n_estimators": args.n_estimators,
            "limit": args.limit, "fit_seconds": round(fit_s), "total_seconds": round(time.time() - t0),
-           "val_auprc": float(average_precision_score(y[va], preds["val"])), "seed": SEED,
+           "val_auprc": float(average_precision_score(y[va], preds["val"])), "seed": args.seed,
            "finished": datetime.now().isoformat(timespec="seconds")}
     (out / "config.json").write_text(json.dumps(cfg, indent=2) + "\n")
     (out / "DONE").write_text(f"val AUPRC {cfg['val_auprc']:.5f}, {cfg['finished']}\n")

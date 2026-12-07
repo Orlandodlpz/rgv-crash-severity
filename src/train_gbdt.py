@@ -55,7 +55,8 @@ from build_features import FEATURE_GROUPS, KEYS, LOCATION_CONTROLS  # noqa: E402
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FEATURES = REPO_ROOT / "data" / "features.parquet"
 RESULTS = REPO_ROOT / "results"
-SEED = 476
+SEED = 476        # default model seed; --seed changes it (3-seed reruns: 476, 477, 478)
+PCA_SEED = 476    # image PCA stays fixed across model seeds, so only the model varies
 MAX_TREES = 2000
 PATIENCE = 100
 
@@ -135,7 +136,7 @@ def add_embeddings(df, X, tr, name, n_pca):
         sys.exit(f"{path}: non-finite values")
     train_tiles = np.unique(pos[tr])
     if n_pca and n_pca < E.shape[1]:
-        pca = PCA(n_components=n_pca, random_state=SEED).fit(E[train_tiles])
+        pca = PCA(n_components=n_pca, random_state=PCA_SEED).fit(E[train_tiles])
         Z = pca.transform(E).astype(np.float32)
         kept = f"PCA {n_pca} of {E.shape[1]} dims, {pca.explained_variance_ratio_.sum():.0%} of train variance"
     else:
@@ -212,6 +213,7 @@ def fit(model, params, Xtr, ytr, Xva, yva, ratio, n_jobs):
 
 
 def main(default_model=None):
+    global SEED
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     if default_model:
         ap.set_defaults(model=default_model)
@@ -229,8 +231,10 @@ def main(default_model=None):
     ap.add_argument("--results-dir", default=str(RESULTS))
     ap.add_argument("--scores", default=None, help="default <results-dir>/scores.csv")
     ap.add_argument("--n-jobs", type=int, default=-1)
+    ap.add_argument("--seed", type=int, default=SEED, help="random search and model seed (default 476)")
     ap.add_argument("--clean", default=str(ev.CLEAN), help=argparse.SUPPRESS)
     args = ap.parse_args()
+    SEED = args.seed  # read by the fit_* functions
     model_name = args.model
 
     df = pd.read_parquet(args.features)
@@ -286,14 +290,14 @@ def main(default_model=None):
     kind = f"records + image ({image_note})" if image_note else "records-only"
     notes = (f"{LABELS[model_name]} {kind}; features={len(cols)}; dropped={'+'.join(groups) or 'none'}; "
              f"budget={args.trials} random-search trials, early stopping on val; "
-             f"best trial {best_i} val_auprc={val_ap:.4f}")
+             f"best trial {best_i} val_auprc={val_ap:.4f}; seed={SEED}")
     if args.split_col != "split_spatial":
         notes += f"; split={args.split_col} (RQ3 only)"
     test_file = out / "test_preds.csv"
     res = ev.evaluate(pd.read_csv(test_file), split_col=args.split_col, clean_path=args.clean)
     print(f"\n{args.name}")
     print(ev.report(res, ev.PRECISIONS))
-    pred_path = test_file.relative_to(REPO_ROOT) if test_file.resolve().is_relative_to(REPO_ROOT) \
+    pred_path = test_file.resolve().relative_to(REPO_ROOT) if test_file.resolve().is_relative_to(REPO_ROOT) \
         else test_file
     ev.append_row(scores, res, SimpleNamespace(name=args.name, preds=str(pred_path),
                                                compare=None, notes=notes))
