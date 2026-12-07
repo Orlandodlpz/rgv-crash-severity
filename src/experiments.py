@@ -17,6 +17,10 @@ Groups, in order:
     vintage    image-only AUPRC within each NAIP year
     tabpfn     cluster: records-only TabPFN with and without location controls, then scored here
     analysis   error analysis: AUPRC and image gaps by urban/rural and county
+    seeds      seeds 477 and 478 for every tree model in report Tables 1 to 3 (seed 476 is the original run)
+    seeds_ftt  the same for FT-Transformer (slow; run in parallel with seeds)
+    seeds_ftt_cluster  cluster: the FT-Transformer seed runs in FTT_CLUSTER, then scored here
+    seeds_tabpfn  cluster: the same for every TabPFN run, then scored here
 
 A step is done when its output exists: a row with its name in results/scores.csv
 (models and gaps), its file in results/scores_by_vintage.csv, a DONE file
@@ -59,7 +63,11 @@ SWEEP = {"resnet50": {"lrs": (3e-5, 1e-4, 3e-4), "extra": []},
          "dinov3_sat": {"lrs": (1e-5, 3e-5), "extra": ["--train-blocks", "4"]}}
 SEEDS = (1, 2)
 N_FOLDS = 5
-GROUPS = ["fixnorm", "frozen", "finetune", "combine", "fusion_ft", "rq3", "vintage", "tabpfn", "analysis"]
+GROUPS = ["fixnorm", "frozen", "finetune", "combine", "fusion_ft", "rq3", "vintage", "tabpfn", "analysis",
+          "seeds", "seeds_ftt", "seeds_ftt_cluster", "seeds_tabpfn"]
+MODEL_SEEDS = (477, 478)  # extra seeds for the report (the template asks for mean +/- std over 3 seeds)
+# FT-Transformer seed runs done on cluster GPUs instead of the Mac (Dec 7, to finish sooner).
+FTT_CLUSTER = {"FT-Transformer no location"}
 # TabPFN settings, fixed after reading the model's pre-training row limit (train_tabpfn.py).
 TABPFN = {"version": "3.5", "max_train": None}
 TABPFN_RUNS = [("TabPFN records-only", []), ("TabPFN no location", ["--no-location"]),
@@ -87,8 +95,8 @@ def slug(name):
     return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
 
 
-def gbdt(group, name, *flags, split_col="split_spatial", embeddings=None):
-    cmd = [PY, "src/train_gbdt.py", "--model", "xgb", "--name", name, *flags]
+def gbdt(group, name, *flags, split_col="split_spatial", embeddings=None, model="xgb"):
+    cmd = [PY, "src/train_gbdt.py", "--model", model, "--name", name, *flags]
     needs = []
     if embeddings:
         cmd += ["--embeddings", embeddings]
@@ -135,6 +143,38 @@ def best_lr(enc):
         if best is None or auprc > best[0]:
             best = (auprc, lr)
     return best[1]
+
+
+def seed_configs():
+    """(name of the seed-476 run, model, flags, embeddings, split column) for every row of report Tables 1 to 3."""
+    road = ["--drop-groups", "roadway"]
+    c = [("E1 XGBoost records-only + trauma distance", "xgb", [], None, "split_spatial"),
+         ("E1 no location controls", "xgb", ["--no-location"], None, "split_spatial"),
+         ("RQ2 no roadway fields (v2)", "xgb", road, None, "split_spatial"),
+         ("E1 no manner of collision (v2)", "xgb", ["--drop-groups", "crash"], None, "split_spatial")]
+    for m, label in (("lgbm", "LightGBM"), ("catboost", "CatBoost"), ("ftt", "FT-Transformer")):
+        c += [(f"{label} records-only", m, [], None, "split_spatial"),
+              (f"{label} no location", m, ["--no-location"], None, "split_spatial")]
+    pca_names = {"resnet50": ("RQ1 XGBoost + ResNet-50 fixed norm", "RQ2 no roadway + ResNet-50 fixed norm",
+                              "Image-only XGBoost + ResNet-50 fixed norm"),
+                 "dinov3_sat": ("RQ1 XGBoost + DINOv3-SAT fixed norm", "RQ2 no roadway + DINOv3-SAT fixed norm",
+                                "Image-only XGBoost + DINOv3-SAT fixed norm"),
+                 "satlas_aerial": ("RQ1 XGBoost + Satlas", "RQ2 no roadway + Satlas", "Image-only XGBoost + Satlas")}
+    for enc, (rq1, rq2, io) in pca_names.items():
+        c += [(rq1, "xgb", [], enc, "split_spatial"), (rq2, "xgb", road, enc, "split_spatial"),
+              (io, "xgb", NO_RECORDS, enc, "split_spatial")]
+    for enc in SWEEP:
+        for kind, emb in (("frozen", f"{enc}_frozen_oof"), ("fine-tuned", f"{enc}_ft_oof")):
+            c += [(f"RQ1 XGBoost + {ENCODERS[enc]} {kind} score", "xgb", ["--pca", "0"], emb, "split_spatial"),
+                  (f"RQ2 no roadway + {ENCODERS[enc]} {kind} score", "xgb", road + ["--pca", "0"], emb,
+                   "split_spatial")]
+    r = "split_random"
+    c += [("RQ3 random: E1 records-only", "xgb", [], None, r), ("RQ3 random: no roadway", "xgb", road, None, r)]
+    for enc, label in ENCODERS.items():
+        c += [(f"RQ3 random: RQ1 + {label}", "xgb", [], enc, r),
+              (f"RQ3 random: RQ2 no roadway + {label}", "xgb", road, enc, r),
+              (f"RQ3 random: image-only {label}", "xgb", NO_RECORDS, enc, r)]
+    return c
 
 
 def steps():
@@ -250,6 +290,46 @@ def steps():
     s.append(gap("tabpfn", "RQ2 gap: TabPFN vs TabPFN no roadway", "results/tabpfn/tabpfn_records_only/test_preds.csv",
                  "results/tabpfn/tabpfn_no_roadway/test_preds.csv"))
 
+
+    # seeds: every model in report Tables 1 to 3 again with seeds 477 and 478 (476 is the original run).
+    # Same names plus " (seed N)"; image inputs stay fixed, only the model's search and training seed vary.
+    # The manner-of-collision ablation was first run before dist_trauma_km existed; v2 redoes it, seed 476 included.
+    s.append(gbdt("seeds", "E1 no manner of collision (v2)", "--drop-groups", "crash"))
+    for cfg in seed_configs():
+        for sd in MODEL_SEEDS:
+            name, kind, flags, emb, split_col = cfg
+            seeded = f"{name} (seed {sd})"
+            if kind == "ftt" and name in FTT_CLUSTER:
+                run = slug(seeded)
+                s.append(Step(f"ftt {run}", "seeds_ftt_cluster",
+                              ["sbatch", "-J", f"ftt_{run}", "slurm/ftt.sbatch", "--name", f"'{seeded}'",
+                               *flags, "--seed", str(sd)], ["data/features.parquet"], "cluster", "ftt", run))
+                notes = REPO_ROOT / "results" / "ftt" / run / "notes.txt"
+                st = score("seeds_ftt_cluster", seeded, f"results/ftt/{run}/test_preds.csv",
+                           notes.read_text() if notes.exists() else "")
+                st.needs.append(f"results/ftt/{run}/DONE")
+                s.append(st)
+            elif kind == "ftt":
+                s.append(Step(seeded, "seeds_ftt", [PY, "src/train_ftt.py", "--name", seeded, *flags,
+                                                    "--seed", str(sd)], ["data/features.parquet"]))
+            else:
+                s.append(gbdt("seeds", seeded, *flags, "--seed", str(sd), split_col=split_col,
+                              embeddings=emb, model=kind))
+    for name, flags in TABPFN_RUNS:
+        for sd in MODEL_SEEDS:
+            seeded = f"{name} (seed {sd})"
+            run = slug(seeded)
+            extra = ["--version", TABPFN["version"], "--seed", str(sd)]
+            s.append(Step(f"tabpfn {run}", "seeds_tabpfn",
+                          ["sbatch", "-J", f"tabpfn_{run}", "slurm/tabpfn.sbatch", "--name", f"'{seeded}'",
+                           *flags, *extra],
+                          ["data/features.parquet"] + [f"data/embeddings_{f}.parquet" for f in flags
+                                                       if f.endswith("_oof")], "cluster", "tabpfn", run))
+            st = score("seeds_tabpfn", seeded, f"results/tabpfn/{run}/test_preds.csv",
+                       f"TabPFN {TABPFN['version']}; budget=none (in-context, no tuning); seed={sd}")
+            st.needs.append(f"results/tabpfn/{run}/DONE")
+            s.append(st)
+
     # analysis: subgroups (urban/rural, county) for the records, fusion and image-only models.
     from error_analysis import MODELS
     s.append(Step("error analysis by urban/rural and county", "analysis", [PY, "src/error_analysis.py"],
@@ -264,7 +344,7 @@ def steps():
 
 def cluster_state():
     """(finished run names, queued or running job names) on the cluster, or (None, None) if unreachable."""
-    cmd = (f"cd {CLUSTER_DIR} && ls -d results/finetune/*/DONE results/tabpfn/*/DONE 2>/dev/null; echo ===; "
+    cmd = (f"cd {CLUSTER_DIR} && ls -d results/finetune/*/DONE results/tabpfn/*/DONE results/ftt/*/DONE 2>/dev/null; echo ===; "
            "squeue -h -u $USER -o %j")
     try:
         out = subprocess.run(["ssh", "-o", "ConnectTimeout=10", CLUSTER, cmd], capture_output=True,
@@ -290,12 +370,13 @@ def state(step, ctx):
             return "done on cluster", "run sync"
         if ctx["queued"] is not None and step.done_path in ctx["queued"]:
             return "queued/running", ""
-    if step.done_kind == "tabpfn":
-        if (REPO_ROOT / "results" / "tabpfn" / step.done_path / "DONE").exists():
+    if step.done_kind in ("tabpfn", "ftt"):  # results/<kind>/<run>/DONE, job name <kind>_<run>
+        k = step.done_kind
+        if (REPO_ROOT / "results" / k / step.done_path / "DONE").exists():
             return "done", ""
-        if ctx["remote_done"] is not None and f"tabpfn/{step.done_path}" in ctx["remote_done"]:
+        if ctx["remote_done"] is not None and f"{k}/{step.done_path}" in ctx["remote_done"]:
             return "done on cluster", "run sync"
-        if ctx["queued"] is not None and f"tabpfn_{step.done_path}" in ctx["queued"]:
+        if ctx["queued"] is not None and f"{k}_{step.done_path}" in ctx["queued"]:
             return "queued/running", ""
     if step.done_kind == "never":
         return "waiting", step.note
@@ -376,8 +457,9 @@ def sync(args):
         sys.exit("cluster not reachable")
     subprocess.run(["rsync", "-a", "--exclude", "*.pt", "--exclude", "*.tmp", "--exclude", "embeddings.parquet",
                     f"{CLUSTER}:{CLUSTER_DIR}/results/finetune/", str(FT) + "/"], check=True)
-    subprocess.run(["rsync", "-a", f"{CLUSTER}:{CLUSTER_DIR}/results/tabpfn", str(REPO_ROOT / "results") + "/"])
-    print(f"synced results/finetune and results/tabpfn ({len(remote_done)} finished runs on the cluster)")
+    for kind in ("tabpfn", "ftt"):  # no check: results/<kind> may not exist on the cluster yet
+        subprocess.run(["rsync", "-a", f"{CLUSTER}:{CLUSTER_DIR}/results/{kind}", str(REPO_ROOT / "results") + "/"])
+    print(f"synced results/finetune, results/tabpfn and results/ftt ({len(remote_done)} finished runs on the cluster)")
     if any(j.startswith("embed") for j in queued):
         print("an embedding job is still queued or running; not copying embeddings yet")
         return

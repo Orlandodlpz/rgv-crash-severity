@@ -214,6 +214,7 @@ def main():
     ap.add_argument("--results-dir", default=str(RESULTS))
     ap.add_argument("--scores", default=None, help="default <results-dir>/scores.csv")
     ap.add_argument("--clean", default=str(ev.CLEAN), help=argparse.SUPPRESS)
+    ap.add_argument("--seed", type=int, default=SEED, help="random search and training seed (default 476)")
     args = ap.parse_args()
     device = pick_device(args.device)
     torch.set_num_threads(max(1, torch.get_num_threads()))
@@ -238,13 +239,13 @@ def main():
     if missing_loc and not args.no_location:
         print(f"  note: {missing_loc} not in features.parquet yet")
 
-    rng = np.random.default_rng(SEED)
+    rng = np.random.default_rng(args.seed)
     trials, best = [], None
     t0 = time.time()
     for i in range(args.trials):
         params = {k: v[rng.integers(len(v))] for k, v in SPACE.items()}
         ts = time.time()
-        model, val_ap, epochs = train_trial(params, data, ratio, device, SEED + i)
+        model, val_ap, epochs = train_trial(params, data, ratio, device, args.seed + i)
         trials.append({"trial": i, **params, "best_epoch": epochs, "val_auprc": round(val_ap, 6)})
         if best is None or val_ap > best[0]:
             best = (val_ap, i, model)
@@ -266,16 +267,19 @@ def main():
     groups = args.drop_groups + (["location"] if args.no_location else [])
     notes = (f"FT-Transformer records-only; features={len(cols)}; dropped={'+'.join(groups) or 'none'}; "
              f"budget={args.trials} random-search trials, early stopping on val "
-             f"(max {MAX_EPOCHS} epochs, patience {PATIENCE}); best trial {best_i} val_auprc={val_ap:.4f}")
+             f"(max {MAX_EPOCHS} epochs, patience {PATIENCE}); best trial {best_i} val_auprc={val_ap:.4f}; seed={args.seed}; "
+             f"device={device.type}")
+    (out / "notes.txt").write_text(notes)  # a cluster run is scored on the Mac with these notes
     test_file = out / "test_preds.csv"
     res = ev.evaluate(pd.read_csv(test_file), clean_path=args.clean)
     print(f"\n{args.name}")
     print(ev.report(res, ev.PRECISIONS))
-    pred_path = test_file.relative_to(REPO_ROOT) if test_file.resolve().is_relative_to(REPO_ROOT) \
+    pred_path = test_file.resolve().relative_to(REPO_ROOT) if test_file.resolve().is_relative_to(REPO_ROOT) \
         else test_file
     ev.append_row(scores, res, SimpleNamespace(name=args.name, preds=str(pred_path),
                                                compare=None, notes=notes))
     print(f"\nSaved predictions in {out}; appended to {scores}")
+    (out / "DONE").touch()
 
 
 if __name__ == "__main__":

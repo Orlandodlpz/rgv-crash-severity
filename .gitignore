@@ -30,3 +30,6 @@ venv/
 .DS_Store
 .vscode/
 .idea/
+
+# Run logs (Mac and cluster job output)
+logs/

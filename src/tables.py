@@ -1,163 +1,296 @@
-"""Paper tables as LaTeX fragments, read straight from results/ so no number is typed by hand.
+"""Report tables as LaTeX fragments, read straight from results/ so no number is typed by hand.
 
-Usage (from the repo root):
+Usage (from the repo root, after src/seed_summary.py):
     python src/tables.py        # -> docs/report/tables/*.tex, and a plain-text preview on screen
 
-In the paper: \\input{tables/records_only.tex} inside a table environment.
-Plain tabular with \\hline, so the course template needs no extra package.
+In the report: \\input{tables/records_only.tex} inside a table environment.
+booktabs rules (\\toprule, \\midrule, \\bottomrule), which the course template loads.
 
-Tables:
-    records_only   Table 1: records-only baselines with and without location controls
-    rq1_rq2        Table 2: image variants in fusion (RQ1, RQ2) and image only
-    rq3            Table 3: the same models on split_random vs split_spatial
-    subgroups      Table 4: error analysis by urban/rural and county
-A model whose rows are missing shows "pending" (for example TabPFN before its run).
+Tables (numbers are mean +/- std over 3 seeds, with the 95% cell-bootstrap CI of
+the seed mean, from results/seeds/, written by seed_summary.py):
+    data           Table 1: dataset summary by split (crashes_clean.csv)
+    records_only   Table 2: records-only models with and without location controls
+    rq1_rq2        Table 3: image variants in fusion (RQ1, RQ2) and image only
+    rq3            Table 4: the same models on split_random vs split_spatial
+    subgroups      Table 5: error analysis by urban/rural and county
+    numbers        one LaTeX macro per number quoted in the text (\\input{tables/numbers.tex}),
+                   so the prose never types a result by hand
 """
 import sys
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tile_dataset import REPO_ROOT  # noqa: E402
 
 OUT = REPO_ROOT / "docs" / "report" / "tables"
-S = pd.read_csv(REPO_ROOT / "results" / "scores.csv").drop_duplicates("name", keep="last").set_index("name")
+SEEDS = REPO_ROOT / "results" / "seeds"
+M = pd.read_csv(SEEDS / "models.csv").set_index("model")
+G = pd.read_csv(SEEDS / "gaps.csv").set_index("gap")
+E1, NR = "E1 XGBoost records-only + trauma distance", "RQ2 no roadway fields (v2)"
 
 
-def num(v, sign=False):
-    v = 0.0 if round(v, 3) == 0 else v  # no "-0.000"
+def f3(v, sign=False, signed_zero=False):
+    # A value that rounds to zero prints as 0.000, except a signed CI bound, which keeps its sign
+    # (-0.000 or +0.000) so the reader sees on which side of zero the interval ends.
+    v = 0.0 if round(v, 3) == 0 and not (signed_zero and v) else v
     t = f"{v:+.3f}" if sign and v else f"{v:.3f}"
-    return f"${t.replace('-', '{-}')}$"
+    return t.replace("-", "{-}")
+
+
+def pm(mean, std, sign=False, bold=False):
+    a, b = f3(mean, sign), f3(std)
+    if bold:
+        a, b = f"\\mathbf{{{a}}}", f"\\mathbf{{{b}}}"
+    return f"${a} \\pm {b}$" if not np.isnan(std) else f"${a}$"
 
 
 def ci(lo, hi, sign=False):
-    return f"[{num(lo, sign)}, {num(hi, sign)}]".replace("$, $", ", ").replace("[$", "$[").replace("$]", "]$")
+    return f"$[{f3(lo, sign, sign)}, {f3(hi, sign, sign)}]$"
 
 
-def auprc(name):
-    if name not in S.index:
-        return "pending"
-    r = S.loc[name]
-    return f"{num(r.auprc)} {ci(r.auprc_lo, r.auprc_hi)}"
+def auprc(name, bold=False):
+    r = M.loc[name]
+    return pm(r.auprc_mean, r.auprc_std, bold=bold)
+
+
+def auprc_ci(name):
+    r = M.loc[name]
+    return ci(r.auprc_lo, r.auprc_hi)
 
 
 def gap(name):
-    if name not in S.index:
-        return "pending"
-    r = S.loc[name]
-    return f"{num(r.delta_auprc, True)} {ci(r.delta_auprc_lo, r.delta_auprc_hi, True)}"
+    r = G.loc[name]
+    return f"{pm(r.gap_mean, r.gap_std, sign=True)} {ci(r.gap_lo, r.gap_hi, sign=True)}"
 
 
-def field(name, col, fmt="{:.2f}"):
-    return fmt.format(S.loc[name, col]) if name in S.index else "pending"
-
-
-def write(name, header, rows, colspec, note=None):
-    lines = [f"\\begin{{tabular}}{{{colspec}}}", "\\hline", " & ".join(header) + " \\\\", "\\hline"]
-    for r in rows:
-        lines.append("\\hline" if r == "---" else " & ".join(r) + " \\\\")
-    lines += ["\\hline", "\\end{tabular}"]
+def write(name, colspec, header, blocks, note=None):
+    lines = [f"\\begin{{tabular}}{{{colspec}}}", "\\toprule", " & ".join(header) + " \\\\", "\\midrule"]
+    for i, block in enumerate(blocks):
+        if i:
+            lines.append("\\midrule")
+        lines += [" & ".join(r) + " \\\\" for r in block]
+    lines += ["\\bottomrule", "\\end{tabular}"]
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / f"{name}.tex").write_text("\n".join(lines) + "\n")
     print(f"\n== {name}.tex" + (f"  ({note})" if note else ""))
-    for r in [header] + [r for r in rows if r != "---"]:
-        print("  " + " | ".join(c.replace("$", "").replace("{-}", "-") for c in r))
+    for r in [header] + [r for b in blocks for r in b]:
+        print("  " + " | ".join(c.replace("$", "").replace("{-}", "-").replace("\\pm", "+/-")
+                               .replace("\\mathbf", "") for c in r))
+
+
+def data():
+    c = pd.read_csv(REPO_ROOT / "data" / "crashes_clean.csv", usecols=["y_ka", "tile_key", "cell", "split_spatial"])
+    rows = []
+    for split, label in (("train", "Train"), ("val", "Validation"), ("test", "Test")):
+        d = c[c.split_spatial == split]
+        rows.append([label, f"{len(d):,}", f"{int(d.y_ka.sum()):,}", f"{d.y_ka.mean():.2%}".replace("%", "\\%"),
+                     f"{d.cell.nunique():,}", f"{d.tile_key.nunique():,}"])
+    total = [["Total", f"{len(c):,}", f"{int(c.y_ka.sum()):,}", f"{c.y_ka.mean():.2%}".replace("%", "\\%"),
+              f"{c.cell.nunique():,}", f"{c.tile_key.nunique():,}"]]
+    write("data", "lrrrrr", ["Split", "Crashes", "K+A", "K+A rate", "2 km cells", "Tiles"], [rows, total])
 
 
 def records_only():
-    models = [("XGBoost (E1)", "E1 XGBoost records-only + trauma distance", "E1 no location controls", "30 trials"),
+    models = [("XGBoost (E1)", E1, "E1 no location controls", "30 trials"),
               ("LightGBM", "LightGBM records-only", "LightGBM no location", "30 trials"),
               ("CatBoost", "CatBoost records-only", "CatBoost no location", "30 trials"),
               ("FT-Transformer", "FT-Transformer records-only", "FT-Transformer no location", "30 trials"),
-              ("TabPFN", "TabPFN records-only", "TabPFN no location", "none (in-context)")]
-    rows = [[m, auprc(a), field(a, "recall_at_p10"), field(a, "roc_auc", "{:.3f}"), auprc(b), budget]
+              ("TabPFN", "TabPFN records-only", "TabPFN no location", "none")]
+    best = {k: max(M.loc[a, k] for _, a, _, _ in models) for k in ("auprc_mean", "recall_at_p10_mean", "roc_auc_mean")}
+    best_noloc = max(M.loc[b, "auprc_mean"] for _, _, b, _ in models)
+    base = M.loc[E1, "base_rate"]
+    rows = [[m, pm(M.loc[a, "auprc_mean"], M.loc[a, "auprc_std"], bold=M.loc[a, "auprc_mean"] == best["auprc_mean"]),
+             auprc_ci(a),
+             pm(M.loc[a, "recall_at_p10_mean"], M.loc[a, "recall_at_p10_std"],
+                bold=M.loc[a, "recall_at_p10_mean"] == best["recall_at_p10_mean"]),
+             pm(M.loc[a, "roc_auc_mean"], M.loc[a, "roc_auc_std"], bold=M.loc[a, "roc_auc_mean"] == best["roc_auc_mean"]),
+             pm(M.loc[b, "auprc_mean"], M.loc[b, "auprc_std"], bold=M.loc[b, "auprc_mean"] == best_noloc), budget]
             for m, a, b, budget in models]
-    write("records_only", ["Model", "AUPRC [95\\% CI]", "Recall@10\\%P", "ROC AUC", "AUPRC, no location", "Tuning"],
-          rows, "lccccl")
+    write("records_only", "lcccccl",
+          ["Model", "AUPRC", "95\\% CI", "Recall@10\\%P", "ROC AUC", "AUPRC, no loc.", "Tuning"],
+          [[["Random ranking", f"${f3(base)}$", "", "$0.000$", "$0.500$", f"${f3(base)}$", "none"]], rows])
 
 
 def rq1_rq2():
-    variants = [  # label, RQ1 gap row, RQ2 gap row, image-only row
-        ("ResNet-50, 64 PCA dims", "RQ1 gap: ResNet-50 fixed norm vs E1", "RQ2 gap: ResNet-50 fixed norm vs no roadway",
-         "Image-only XGBoost + ResNet-50 fixed norm"),
-        ("DINOv3-SAT, 64 PCA dims", "RQ1 gap: DINOv3-SAT fixed norm vs E1",
-         "RQ2 gap: DINOv3-SAT fixed norm vs no roadway", "Image-only XGBoost + DINOv3-SAT fixed norm"),
-        ("Satlas, 64 PCA dims", "gap: rq1_xgboost_satlas vs E1", "gap: rq2_no_roadway_satlas vs no-roadway",
+    variants = [  # label, RQ1 model, RQ1 gap, RQ2 model, RQ2 gap, image-only model
+        ("ResNet-50, 64 PCA", "RQ1 XGBoost + ResNet-50 fixed norm", "RQ1: ResNet-50 64 PCA",
+         "RQ2 no roadway + ResNet-50 fixed norm", "RQ2: ResNet-50 64 PCA", "Image-only XGBoost + ResNet-50 fixed norm"),
+        ("DINOv3-SAT, 64 PCA", "RQ1 XGBoost + DINOv3-SAT fixed norm", "RQ1: DINOv3-SAT 64 PCA",
+         "RQ2 no roadway + DINOv3-SAT fixed norm", "RQ2: DINOv3-SAT 64 PCA", "Image-only XGBoost + DINOv3-SAT fixed norm"),
+        ("Satlas, 64 PCA", "RQ1 XGBoost + Satlas", "RQ1: Satlas 64 PCA", "RQ2 no roadway + Satlas", "RQ2: Satlas 64 PCA",
          "Image-only XGBoost + Satlas"),
-        ("ResNet-50, frozen score", "RQ1 gap: ResNet-50 frozen score vs E1",
-         "RQ2 gap: ResNet-50 frozen score vs no roadway", "Image-only ResNet-50 frozen OOF score"),
-        ("ResNet-50, fine-tuned score", "RQ1 gap: ResNet-50 fine-tuned score vs E1",
-         "RQ2 gap: ResNet-50 fine-tuned score vs no roadway", "Image-only ResNet-50 fine-tuned OOF score"),
-        ("DINOv3-SAT, frozen score", "RQ1 gap: DINOv3-SAT frozen score vs E1",
-         "RQ2 gap: DINOv3-SAT frozen score vs no roadway", "Image-only DINOv3-SAT frozen OOF score"),
-        ("DINOv3-SAT, fine-tuned score", "RQ1 gap: DINOv3-SAT fine-tuned score vs E1",
-         "RQ2 gap: DINOv3-SAT fine-tuned score vs no roadway", "Image-only DINOv3-SAT fine-tuned OOF score"),
     ]
-    rows = [["None (records only)", auprc("E1 XGBoost records-only + trauma distance"), "",
-             auprc("RQ2 no roadway fields (v2)"), "", ""], "---"]
-    for label, g1, g2, io in variants:
-        rows.append([label, f"{num(S.loc[g1, 'auprc'])}", gap(g1), f"{num(S.loc[g2, 'auprc'])}", gap(g2), auprc(io)])
-    # TabPFN, the strongest records-only model, with the fine-tuned image score (RQ1 only).
-    rows += ["---", ["TabPFN, records only", auprc("TabPFN records-only"), "", auprc("TabPFN no roadway"), "", ""]]
-    for label, enc in (("ResNet-50", "ResNet-50"), ("DINOv3-SAT", "DINOv3-SAT")):
-        g1 = f"RQ1 gap: TabPFN + {enc} fine-tuned score vs TabPFN"
-        g2 = f"RQ2 gap: TabPFN no roadway + {enc} fine-tuned score vs TabPFN no roadway"
-        rows.append([f"\\quad + {label}, fine-tuned score",
-                     num(S.loc[g1, "auprc"]) if g1 in S.index else "pending", gap(g1),
-                     num(S.loc[g2, "auprc"]) if g2 in S.index else "pending", gap(g2), ""])
-    write("rq1_rq2", ["Image input", "RQ1 AUPRC", "Gap vs records only", "RQ2 AUPRC", "Gap vs no roadway", "Image only"],
-          rows, "lccccc", "XGBoost rows: gaps vs E1 / no roadway; TabPFN rows: vs TabPFN records only / TabPFN no roadway; paired, 95% CI over grid cells")
+    for enc in ("ResNet-50", "DINOv3-SAT"):
+        for kind, io in (("frozen", f"Image-only {enc} frozen OOF score"), ("fine-tuned", f"Image-only {enc} fine-tuned")):
+            variants.append((f"{enc}, {kind} score", f"RQ1 XGBoost + {enc} {kind} score", f"RQ1: {enc} {kind} score",
+                             f"RQ2 no roadway + {enc} {kind} score", f"RQ2: {enc} {kind} score", io))
+    tp = ("ResNet-50", "DINOv3-SAT")
+    col1 = [E1, "TabPFN records-only"] + [v[1] for v in variants] + [f"TabPFN + {e} fine-tuned score" for e in tp]
+    col2 = [NR, "TabPFN no roadway"] + [v[3] for v in variants] + [f"TabPFN no roadway + {e} fine-tuned score" for e in tp]
+    best1, best2 = (max(M.loc[n, "auprc_mean"] for n in col) for col in (col1, col2))  # best of the whole column
+    besti = max(M.loc[v[5], "auprc_mean"] for v in variants)
+    b1 = lambda n: auprc(n, M.loc[n, "auprc_mean"] == best1)  # noqa: E731
+    b2 = lambda n: auprc(n, M.loc[n, "auprc_mean"] == best2)  # noqa: E731
+    top = [["None (records only)", b1(E1), "", b2(NR), "", ""]]
+    xgb = [[lab, b1(a), gap(g1), b2(b), gap(g2), auprc(io, M.loc[io, "auprc_mean"] == besti)]
+           for lab, a, g1, b, g2, io in variants]
+    tab = [["TabPFN, records only", b1("TabPFN records-only"), "", b2("TabPFN no roadway"), "", ""]]
+    for enc in tp:
+        tab.append([f"\\quad + {enc}, fine-tuned score", b1(f"TabPFN + {enc} fine-tuned score"),
+                    gap(f"RQ1 TabPFN: {enc} fine-tuned score"), b2(f"TabPFN no roadway + {enc} fine-tuned score"),
+                    gap(f"RQ2 TabPFN: {enc} fine-tuned score"), ""])
+    write("rq1_rq2", "lccccc", ["Image input", "RQ1 AUPRC", "RQ1 gap [95\\% CI]", "RQ2 AUPRC", "RQ2 gap [95\\% CI]",
+                                "Image only"], [top, xgb, tab],
+          "XGBoost gaps vs E1 / no roadway; TabPFN gaps vs TabPFN / TabPFN no roadway")
 
 
 def rq3():
-    enc = [("ResNet-50", "ResNet-50 fixed norm", "ResNet-50"), ("DINOv3-SAT", "DINOv3-SAT fixed norm", "DINOv3-SAT"),
-           ("Satlas", "Satlas", "Satlas")]
-    rows = [["E1 records only", auprc("E1 XGBoost records-only + trauma distance"),
-             auprc("RQ3 random: E1 records-only"), ""]]
-    for lab, sp, rn in enc:
-        rows.append([f"\\quad + {lab}", auprc(f"RQ1 XGBoost + {sp}"), auprc(f"RQ3 random: RQ1 + {rn}"),
-                     gap(f"RQ3 random gap: RQ1 {rn} vs E1")])
-    rows += ["---", ["No roadway fields", auprc("RQ2 no roadway fields (v2)"), auprc("RQ3 random: no roadway"), ""]]
-    for lab, sp, rn in enc:
-        rows.append([f"\\quad + {lab}", auprc(f"RQ2 no roadway + {sp}"), auprc(f"RQ3 random: RQ2 no roadway + {rn}"),
-                     gap(f"RQ3 random gap: RQ2 {rn} vs no roadway")])
-    rows.append("---")
-    io = {"ResNet-50": "Image-only XGBoost + ResNet-50 fixed norm", "DINOv3-SAT": "Image-only XGBoost + DINOv3-SAT fixed norm",
-          "Satlas": "Image-only XGBoost + Satlas"}
-    for lab, _, rn in enc:
-        rows.append([f"Image only, {lab}", auprc(io[lab]), auprc(f"RQ3 random: image-only {rn}"), ""])
-    write("rq3", ["Model", "Spatial split", "Random split", "Image gap, random"], rows, "lccc",
-          "64 PCA dims; random-split gaps are paired within the random split")
+    enc = [("ResNet-50", "RQ1 XGBoost + ResNet-50 fixed norm", "RQ2 no roadway + ResNet-50 fixed norm",
+            "Image-only XGBoost + ResNet-50 fixed norm"),
+           ("DINOv3-SAT", "RQ1 XGBoost + DINOv3-SAT fixed norm", "RQ2 no roadway + DINOv3-SAT fixed norm",
+            "Image-only XGBoost + DINOv3-SAT fixed norm"),
+           ("Satlas", "RQ1 XGBoost + Satlas", "RQ2 no roadway + Satlas", "Image-only XGBoost + Satlas")]
+    b1 = [["E1 records only", auprc(E1), auprc("RQ3 random: E1 records-only"), ""]]
+    b1 += [[f"\\quad + {lab}", auprc(r1), auprc(f"RQ3 random: RQ1 + {lab}"), gap(f"RQ3 random, RQ1: {lab}")]
+           for lab, r1, _, _ in enc]
+    b2 = [["No roadway fields", auprc(NR), auprc("RQ3 random: no roadway"), ""]]
+    b2 += [[f"\\quad + {lab}", auprc(r2), auprc(f"RQ3 random: RQ2 no roadway + {lab}"), gap(f"RQ3 random, RQ2: {lab}")]
+           for lab, _, r2, _ in enc]
+    b3 = [[f"Image only, {lab}", auprc(io), auprc(f"RQ3 random: image-only {lab}"), ""] for lab, _, _, io in enc]
+    write("rq3", "lccc", ["Model", "Spatial split", "Random split", "Image gap, random [95\\% CI]"], [b1, b2, b3])
 
 
 def subgroups():
-    path = REPO_ROOT / "results" / "error_analysis" / "subgroups.csv"
-    if not path.exists():
-        print("\n== subgroups.tex skipped: run src/error_analysis.py first")
-        return
-    d = pd.read_csv(path)
+    d = pd.read_csv(SEEDS / "subgroups.csv")
     order = [("all", "All test crashes"), ("urban", "Urban"), ("rural", "Rural"), ("CAMERON", "Cameron"),
              ("HIDALGO", "Hidalgo"), ("STARR+WILLACY", "Starr + Willacy")]
-    show = [("RQ1 + ResNet-50 (64 PCA)", "RQ1 gap, ResNet-50"), ("RQ1 + DINOv3 fine-tuned score", "RQ1 gap, DINOv3 FT"),
-            ("RQ2 + ResNet-50 fine-tuned score", "RQ2 gap, ResNet-50 FT")]
-    rows = []
+    gaps = ["RQ1: ResNet-50 64 PCA", "RQ1: DINOv3-SAT fine-tuned score", "RQ2: ResNet-50 fine-tuned score"]
+    blocks, cur = [], []
     for key, lab in order:
-        g = d[d.subgroup == key].set_index("model")
-        e1 = g.loc["E1 records-only"]
-        row = [lab, f"{int(e1.n):,}", f"{int(e1.n_pos)}", num(e1.base_rate), f"{num(e1.auprc)} ({e1.lift:.1f}x)"]
-        for m, _ in show:
-            r = g.loc[m]
-            row.append(f"{num(r.delta_auprc, True)} {ci(r.delta_lo, r.delta_hi, True)}")
-        io = g.loc["Image-only ResNet-50 fine-tuned"]
-        row.append(f"{num(io.auprc)} ({io.lift:.1f}x)")
-        rows.append(row)
-        if key in ("all", "rural"):
-            rows.append("---")
-    write("subgroups", ["Subgroup", "Crashes", "K+A", "Base rate", "E1 AUPRC (lift)"] + [s[1] for s in show]
-          + ["Image only, ResNet-50 FT (lift)"], rows, "lrrrcccccc")
+        g = d[d.subgroup == key].set_index("label")
+        e1, io = g.loc[E1], g.loc["Image-only ResNet-50 fine-tuned"]
+        row = [lab, f"{int(e1.n):,}", f"{int(e1.n_pos)}", f"${f3(e1.base_rate)}$",
+               f"{pm(e1['mean'], e1['std'])} ({e1.lift:.1f}x)"]
+        row += [f"{pm(g.loc[k, 'mean'], g.loc[k, 'std'], sign=True)} {ci(g.loc[k, 'lo'], g.loc[k, 'hi'], sign=True)}"
+                for k in gaps]
+        row.append(f"{pm(io['mean'], io['std'])} ({io.lift:.1f}x)")
+        cur.append(row)
+        if key in ("all", "rural", "STARR+WILLACY"):
+            blocks.append(cur)
+            cur = []
+    write("subgroups", "lrrrccccc", ["Subgroup", "Crashes", "K+A", "Base rate", "E1 AUPRC (lift)",
+                                     "RQ1 gap, ResNet-50 PCA", "RQ1 gap, DINOv3 FT", "RQ2 gap, ResNet-50 FT",
+                                     "Image only, ResNet-50 FT (lift)"], blocks)
+
+
+def numbers():
+    """\\newcommand macros for the numbers quoted in the text. a* = AUPRC mean +/- std, ci* = its 95% CI,
+    g* = paired gap mean +/- std, gci* = its CI, le* = share of resamples with gap <= 0 (percent)."""
+    out = []
+
+    def mac(name, value):
+        out.append(f"\\newcommand{{\\{name}}}{{{value}}}")
+
+    def model(tag, name):
+        r = M.loc[name]
+        mac(f"a{tag}", pm(r.auprc_mean, r.auprc_std))
+        mac(f"ci{tag}", ci(r.auprc_lo, r.auprc_hi))
+        mac(f"m{tag}", f"${f3(r.auprc_mean)}$")
+
+    def gp(tag, name):
+        r = G.loc[name]
+        mac(f"g{tag}", pm(r.gap_mean, r.gap_std, sign=True))
+        mac(f"gci{tag}", ci(r.gap_lo, r.gap_hi, sign=True))
+        mac(f"le{tag}", f"{100 * r.le0_share:.1f}\\%")
+
+    model("XGB", E1); model("XGBnoloc", "E1 no location controls"); model("LGBM", "LightGBM records-only")
+    model("CAT", "CatBoost records-only"); model("FTT", "FT-Transformer records-only")
+    model("TP", "TabPFN records-only"); model("TPnoloc", "TabPFN no location")
+    model("NR", NR); model("TPNR", "TabPFN no roadway"); model("NoMan", "E1 no manner of collision (v2)")
+    gp("Man", "Manner of collision: E1 vs E1 without it")
+    r = M.loc["TabPFN records-only"]
+    mac("rocTP", pm(r.roc_auc_mean, r.roc_auc_std)); mac("recTP", pm(r.recall_at_p10_mean, r.recall_at_p10_std))
+    r = M.loc[E1]
+    mac("rocXGB", pm(r.roc_auc_mean, r.roc_auc_std)); mac("recXGB", pm(r.recall_at_p10_mean, r.recall_at_p10_std))
+    mac("base", f"${f3(r.base_rate)}$")
+    mac("liftXGB", f"{r.auprc_mean / r.base_rate:.1f}")
+    mac("liftTP", f"{M.loc['TabPFN records-only', 'auprc_mean'] / r.base_rate:.1f}")
+    gp("TPvsXGB", "Records: TabPFN vs E1"); gp("Loc", "Location controls: E1 vs E1 no location")
+    gp("RoadXGB", "Roadway value: E1 vs no roadway"); gp("RoadTP", "Roadway value: TabPFN vs TabPFN no roadway")
+    enc = {"Res": "ResNet-50", "Dino": "DINOv3-SAT", "Sat": "Satlas"}
+    for k, rq in (("One", "RQ1"), ("Two", "RQ2")):
+        for e, label in enc.items():
+            gp(f"{k}{e}PCA", f"{rq}: {label} 64 PCA")
+        for e in ("Res", "Dino"):
+            for kind, kt in (("frozen", "Fro"), ("fine-tuned", "Fin")):
+                gp(f"{k}{e}{kt}", f"{rq}: {enc[e]} {kind} score")
+            gp(f"{k}TP{e}", f"{rq} TabPFN: {enc[e]} fine-tuned score")
+        for e, label in enc.items():
+            gp(f"Rand{k}{e}", f"RQ3 random, {rq}: {label}")
+    model("OneTPRes", "TabPFN + ResNet-50 fine-tuned score"); model("OneTPDino", "TabPFN + DINOv3-SAT fine-tuned score")
+    model("TwoTPRes", "TabPFN no roadway + ResNet-50 fine-tuned score")
+    model("TwoTPDino", "TabPFN no roadway + DINOv3-SAT fine-tuned score")
+    for e, name in (("ResPCA", "Image-only XGBoost + ResNet-50 fixed norm"),
+                    ("DinoPCA", "Image-only XGBoost + DINOv3-SAT fixed norm"), ("SatPCA", "Image-only XGBoost + Satlas"),
+                    ("ResFro", "Image-only ResNet-50 frozen OOF score"), ("DinoFro", "Image-only DINOv3-SAT frozen OOF score"),
+                    ("ResFin", "Image-only ResNet-50 fine-tuned"), ("DinoFin", "Image-only DINOv3-SAT fine-tuned"),
+                    ("ResOOF", "Image-only ResNet-50 fine-tuned OOF score"),
+                    ("DinoOOF", "Image-only DINOv3-SAT fine-tuned OOF score")):
+        model(f"Img{e}", name)
+    io = [M.loc[n, "auprc_mean"] for n in ("Image-only XGBoost + ResNet-50 fixed norm", "Image-only XGBoost + DINOv3-SAT fixed norm",
+                                         "Image-only XGBoost + Satlas", "Image-only ResNet-50 frozen OOF score",
+                                         "Image-only DINOv3-SAT frozen OOF score", "Image-only ResNet-50 fine-tuned",
+                                         "Image-only DINOv3-SAT fine-tuned")]
+    mac("imgLo", f"${f3(min(io))}$"); mac("imgHi", f"${f3(max(io))}$")
+    base = M.loc[E1, "base_rate"]
+    mac("imgLiftLo", f"{min(io) / base:.1f}"); mac("imgLiftHi", f"{max(io) / base:.1f}")
+    model("RandXGB", "RQ3 random: E1 records-only"); model("RandNR", "RQ3 random: no roadway")
+    rr = [M.loc[f"RQ3 random: image-only {lab}", "auprc_mean"] for lab in enc.values()]
+    mac("randImgLo", f"${f3(min(rr))}$"); mac("randImgHi", f"${f3(max(rr))}$")
+    # Share of the roadway fields' value that the image recovers (RQ2), in percent of the seed-mean gap.
+    road_x, road_t = G.loc["Roadway value: E1 vs no roadway", "gap_mean"], G.loc["Roadway value: TabPFN vs TabPFN no roadway", "gap_mean"]
+    xgb2 = {f"RQ2: {enc[e]} {k}": None for e in ("Res", "Dino") for k in ("frozen score", "fine-tuned score")}
+    xgb2.update({f"RQ2: {lab} 64 PCA": None for lab in enc.values()})
+    best = max(xgb2, key=lambda n: G.loc[n, "gap_mean"])
+    mac("fracXGBbest", f"{100 * G.loc[best, 'gap_mean'] / road_x:.0f}\\%")
+    mac("fracXGBbestName", best.split(": ")[1].replace("score", "score"))
+    mac("fracTPRes", f"{100 * G.loc['RQ2 TabPFN: ResNet-50 fine-tuned score', 'gap_mean'] / road_t:.0f}\\%")
+    mac("fracTPDino", f"{100 * G.loc['RQ2 TabPFN: DINOv3-SAT fine-tuned score', 'gap_mean'] / road_t:.0f}\\%")
+    fr = [G.loc[best, "gap_mean"] / road_x] + [G.loc[f"RQ2 TabPFN: {e} fine-tuned score", "gap_mean"] / road_t
+                                               for e in ("ResNet-50", "DINOv3-SAT")]
+    mac("fracMax", f"{100 * max(fr):.0f}\\%")  # the most any image variant recovers, XGBoost or TabPFN
+    # Largest upper CI bound of any image gap on the spatial split (RQ1 and RQ2, XGBoost and TabPFN).
+    img = [n for n in G.index if n.startswith(("RQ1", "RQ2")) and G.loc[n, "split_col"] == "split_spatial"]
+    mac("gainHiMax", f"${f3(G.loc[img, 'gap_hi'].max())}$")
+    # Error analysis (Table 5).
+    d = pd.read_csv(SEEDS / "subgroups.csv")
+    for key, tag in (("all", "All"), ("urban", "Urban"), ("rural", "Rural")):
+        g = d[d.subgroup == key].set_index("label")
+        mac(f"sub{tag}Base", f"{100 * g.loc[E1, 'base_rate']:.1f}\\%")
+        mac(f"sub{tag}LiftXGB", f"{g.loc[E1, 'lift']:.1f}")
+        mac(f"sub{tag}LiftImg", f"{g.loc['Image-only ResNet-50 fine-tuned', 'lift']:.1f}")
+    g = d[d.subgroup == "rural"].set_index("label")
+    mac("subRuralGapTwoResFin", pm(g.loc["RQ2: ResNet-50 fine-tuned score", "mean"],
+                                   g.loc["RQ2: ResNet-50 fine-tuned score", "std"], sign=True))
+    mac("subRuralGciTwoResFin", ci(g.loc["RQ2: ResNet-50 fine-tuned score", "lo"],
+                                   g.loc["RQ2: ResNet-50 fine-tuned score", "hi"], sign=True))
+    for key, tag, gname, gtag in (("STARR+WILLACY", "SW", "RQ2: ResNet-50 fine-tuned score", "TwoResFin"),
+                                  ("HIDALGO", "Hid", "RQ1: ResNet-50 64 PCA", "OneResPCA")):
+        r = d[(d.subgroup == key) & (d.label == gname)].iloc[0]
+        mac(f"sub{tag}Gap{gtag}", pm(r["mean"], r["std"], sign=True))
+        mac(f"sub{tag}Gci{gtag}", ci(r["lo"], r["hi"], sign=True))
+    gaps = d[d.kind == "gap"]
+    mac("subGapMax", f"${f3(gaps['mean'].max(), sign=True)}$")
+    mac("subNExcl", str(int(((gaps.lo > 0) | (gaps.hi < 0)).sum())))  # gap CIs that exclude zero
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "numbers.tex").write_text("% Generated by src/tables.py from results/seeds/. Do not edit by hand.\n"
+                                     + "\n".join(out) + "\n")
+    print(f"\n== numbers.tex ({len(out)} macros)")
 
 
 if __name__ == "__main__":
-    for f in (records_only, rq1_rq2, rq3, subgroups):
+    for f in (data, records_only, rq1_rq2, rq3, subgroups, numbers):
         f()
