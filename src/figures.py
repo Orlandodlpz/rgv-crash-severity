@@ -159,46 +159,64 @@ def pipeline():
 
 def gaps():
     """Paired AUPRC gap from adding each image variant, mean of 3 seeds with the 95% cell-bootstrap CI
-    of the seed mean (results/seeds/gaps.csv, from seed_summary.py)."""
+    of the seed mean (results/seeds/gaps.csv, from seed_summary.py).
+
+    One panel, one row per image variant with two intervals: RQ1 (full report, blue circle) and RQ2
+    (report without roadway fields, orange square). Shape repeats the color for print and color-blind
+    readers. A marker is filled only when its CI excludes zero."""
     g = pd.read_csv(REPO_ROOT / "results" / "seeds" / "gaps.csv").set_index("gap")
-    m = pd.read_csv(REPO_ROOT / "results" / "seeds" / "models.csv").set_index("model")
-    rows = [("XGBoost + ResNet-50, 64 PCA", "ResNet-50 64 PCA"), ("XGBoost + DINOv3-SAT, 64 PCA", "DINOv3-SAT 64 PCA"),
-            ("XGBoost + Satlas, 64 PCA", "Satlas 64 PCA"),
-            ("XGBoost + ResNet-50, frozen score", "ResNet-50 frozen score"),
-            ("XGBoost + ResNet-50, fine-tuned score", "ResNet-50 fine-tuned score"),
-            ("XGBoost + DINOv3-SAT, frozen score", "DINOv3-SAT frozen score"),
-            ("XGBoost + DINOv3-SAT, fine-tuned score", "DINOv3-SAT fine-tuned score"),
-            ("TabPFN + ResNet-50, fine-tuned score", "TabPFN: ResNet-50 fine-tuned score"),
-            ("TabPFN + DINOv3-SAT, fine-tuned score", "TabPFN: DINOv3-SAT fine-tuned score")]
+    groups = [("XGBoost, 64 PCA components", [("ResNet-50", "ResNet-50 64 PCA"), ("DINOv3-SAT", "DINOv3-SAT 64 PCA"),
+                                              ("Satlas", "Satlas 64 PCA")]),
+              ("XGBoost, one cross-fitted image score", [("ResNet-50, frozen", "ResNet-50 frozen score"),
+                                                         ("ResNet-50, fine-tuned", "ResNet-50 fine-tuned score"),
+                                                         ("DINOv3-SAT, frozen", "DINOv3-SAT frozen score"),
+                                                         ("DINOv3-SAT, fine-tuned", "DINOv3-SAT fine-tuned score")]),
+              ("TabPFN, fine-tuned image score", [("ResNet-50", "TabPFN: ResNet-50 fine-tuned score"),
+                                                  ("DINOv3-SAT", "TabPFN: DINOv3-SAT fine-tuned score")])]
     # gaps.csv names: "RQ1: <variant>" for XGBoost, "RQ1 TabPFN: <variant>" for TabPFN
-    keys = [[f"RQ{k} {r[1]}" if r[1].startswith("TabPFN") else f"RQ{k}: {r[1]}" for r in rows] for k in (1, 2)]
-    missing = [k for ks in keys for k in ks if k not in g.index]
+    key = lambda k, v: f"RQ{k} {v}" if v.startswith("TabPFN") else f"RQ{k}: {v}"  # noqa: E731
+    missing = [key(k, v) for _, rs in groups for _, v in rs for k in (1, 2) if key(k, v) not in g.index]
     if missing:
         sys.exit(f"results/seeds/gaps.csv has no rows {missing}")
-    fig, axes = plt.subplots(1, 2, figsize=(7, 3.1), sharey=True, sharex=True)
-    y = np.r_[np.arange(9, 2, -1), 1, 0].astype(float)
-    ref = lambda name: m.loc[name, "auprc_mean"]  # noqa: E731
-    titles = [f"RQ1: full crash report + image\nvs without image (XGBoost {ref('E1 XGBoost records-only + trauma distance'):.3f}, "
-              f"TabPFN {ref('TabPFN records-only'):.3f})",
-              f"RQ2: report without roadway fields + image\nvs without image (XGBoost {ref('RQ2 no roadway fields (v2)'):.3f}, "
-              f"TabPFN {ref('TabPFN no roadway'):.3f})"]
-    for k, ax in enumerate(axes):
-        d = g.loc[keys[k]]
-        ax.axvline(0, color=MUTED, lw=0.8, zorder=0)
-        ax.hlines(y, d.gap_lo, d.gap_hi, color=BLUE, lw=2, zorder=1)
-        ax.scatter(d.gap_mean, y, s=28, color=BLUE, edgecolor="white", linewidth=1.5, zorder=2)
-        ax.set_title(titles[k], fontsize=7.5, color=INK, loc="left")
-        ax.set_xlabel("AUPRC gap, with minus without image\n(mean of 3 seeds, 95% CI over grid cells)")
-        ax.grid(axis="x", color=GRID, lw=0.5)
-        ax.set_axisbelow(True)
-        ax.spines["left"].set_visible(False)
-        ax.tick_params(axis="y", length=0)
-        for h in (6.5, 2):
-            ax.axhline(h, color=GRID, lw=0.8)
-        ax.set_xticks([-0.02, -0.01, 0, 0.01])
-        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:+.2f}" if v else "0"))
-    axes[0].set_xlim(-0.026, 0.014)
-    axes[0].set_yticks(y, [r[0] for r in rows])
+    series = [(1, BLUE, "o", "RQ1: full crash report"), (2, ORANGE, "s", "RQ2: report without roadway fields")]
+    fig, ax = plt.subplots(figsize=(2.9, 3.45))  # about the column width once saved with the labels
+    y, ticks, labels, headers = 0.0, [], [], []
+    for header, rs in groups:
+        headers.append((y, header))
+        y -= 0.85
+        for label, v in rs:
+            ticks.append(y); labels.append(label)
+            for (k, color, marker, _), dy in zip(series, (0.17, -0.17)):
+                r = g.loc[key(k, v)]
+                sig = r.gap_lo > 0 or r.gap_hi < 0
+                ax.hlines(y + dy, r.gap_lo, r.gap_hi, color=color, lw=1.3, zorder=2, capstyle="round")
+                ax.scatter(r.gap_mean, y + dy, s=20, marker=marker, zorder=3, linewidth=1.1,
+                           facecolor=color if sig else "white", edgecolor=color)
+            y -= 1.0
+        y -= 0.25
+    ax.axvline(0, color=INK2, lw=0.8, zorder=1)
+    ax.grid(axis="x", color=GRID, lw=0.5)
+    ax.set_axisbelow(True)
+    ax.spines["left"].set_visible(False)
+    ax.tick_params(axis="y", length=0, labelsize=7)
+    ax.tick_params(axis="x", labelsize=7)
+    ax.set_yticks(ticks, labels)
+    ax.set_ylim(y + 0.6, 0.55)
+    for yh, header in headers:  # group headers, left-aligned at the figure's left edge
+        ax.annotate(header, xy=(0.01, yh), xycoords=("figure fraction", "data"), ha="left", va="center",
+                    fontsize=7, fontweight="bold", color=INK, zorder=4,
+                    bbox={"fc": "white", "ec": "none", "pad": 0.8})  # gridlines stop behind the text
+    ax.set_xlim(-0.026, 0.013)
+    ax.set_xticks([-0.02, -0.01, 0, 0.01])
+    ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:+.2f}" if v else "0"))
+    ax.set_xlabel("AUPRC gap, with minus without image\n(mean of 3 seeds, 95% CI over grid cells)", fontsize=7)
+    tr = matplotlib.transforms.blended_transform_factory(ax.transData, ax.transAxes)
+    ax.text(-0.0007, 1.005, "← image hurts", transform=tr, ha="right", va="bottom", fontsize=6.5, color=MUTED)
+    ax.text(0.0007, 1.005, "image helps →", transform=tr, ha="left", va="bottom", fontsize=6.5, color=MUTED)
+    handles = [Line2D([], [], color=c, marker=mk, ls="-", lw=1.3, ms=4.5, mfc=c, label=lab) for _, c, mk, lab in series]
+    handles.append(Line2D([], [], color=MUTED, marker="o", ls="", ms=4.5, mfc="white", label="hollow: 95% CI includes 0"))
+    ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.3, -0.19), ncol=1, frameon=False, fontsize=6.5,
+              handlelength=1.6, borderaxespad=0)
     save(fig, "gaps")
 
 FIGS = {"study_area": study_area, "example_tiles": example_tiles, "pipeline": pipeline, "gaps": gaps}
